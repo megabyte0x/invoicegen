@@ -11,7 +11,7 @@ RustTests
 Cargo.lock
 Cargo.toml
 Formula
-GEO-ANALYSIS.md
+/docs/seo/
 LICENSE
 README.md
 npm

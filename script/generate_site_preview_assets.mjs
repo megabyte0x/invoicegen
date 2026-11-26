@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const source = resolve(root, 'site/assets/invoicegen-preview.png');
+const source = resolve(root, 'site/source-assets/invoicegen-preview.png');
 const output = resolve(root, 'site/public/assets');
 const widths = [640, 960, 1280, 1536];
 

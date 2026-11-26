@@ -192,14 +192,19 @@ xcrun notarytool info <submission-id> --keychain-profile invoicegen-notary
 
 ## Website
 
-The static website lives in `site/` and is built without dependencies:
+The static website lives in `site/`. Install its dependencies and build it with:
 
 ```sh
-npm run build:site
+pnpm install --frozen-lockfile
+pnpm build:site
 ```
 
 The build output is written to `dist/site`. Vercel is configured to run that
 command and deploy only the generated static site output.
+
+To refresh the product preview, replace `site/source-assets/invoicegen-preview.png`
+and run `pnpm generate:site-preview` to regenerate the variants in
+`site/public/assets/`. SEO reports and outreach materials are in [docs/seo](docs/seo/).
 
 ## GitHub Releases
 
