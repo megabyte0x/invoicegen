@@ -65,18 +65,43 @@
 <article class="card"><strong>Use normal Mac backups</strong><p>Time Machine or encrypted external backups can capture local store files and exported PDFs.</p></article></div>
       </section>
       <article class="wrap content">
-        <nav class="toc"><a href="#what">What to back up</a><a href="#app">App workflow</a><a href="#cli">CLI workflow</a><a href="#checklist">Checklist</a></nav>
-<h2 id="what">What invoice data should be backed up?</h2>
-<p>Back up both generated invoice PDFs and the InvoiceGen local store. PDF exports are useful for sending and archiving client-facing documents. The local store is useful when you want to continue editing records, inspect invoice history, regenerate output, or move the workflow to another Mac.</p>
-<h2 id="app">Backup from the macOS app</h2>
-<p>The macOS app exposes local backup and restore workflows in Settings. This is the safest path for most users because it keeps the operation visible and deliberate. Before restoring, confirm that the backup file is the one you expect and that any newer invoices have either been exported or are intentionally being replaced.</p>
-<h2 id="cli">Backup from the Rust CLI</h2>
-<p>The Rust CLI can export and restore the same local store format. Use an explicit <code>--store</code> path for experiments so test data does not mutate your real app data. Restore operations require <code>--force</code> because replacing invoice records is destructive.</p>
-<pre><code>invoicegen --store ~/invoices/store.json store export ~/invoices/invoicegen-backup.json
-invoicegen --store ~/invoices/store.json store restore ~/invoices/invoicegen-backup.json --force</code></pre>
-<h2 id="checklist">Backup checklist for freelancers</h2>
-<ul><li>Export the local store before using new scripts or changing machines.</li><li>Keep sent invoice PDFs in a durable client or accounting folder.</li><li>Use encrypted backups for files containing client addresses, tax notes, or payment details.</li><li>After restoring, list invoices and render one known invoice to confirm the backup is valid.</li><li>Do not keep a single backup copy on the same disk as the original data.</li></ul>
-<p class="note">Best backlink anchors for this page: <strong>back up invoice data on Mac</strong>, <strong>restore invoice store</strong>, and <strong>InvoiceGen backup workflow</strong>.</p>
+        <p><a href="/docs">← Documentation</a></p>
+        <nav class="toc" aria-label="On this page"><a href="#what">What to back up</a><a href="#app">Mac app</a><a href="#cli">CLI</a><a href="#checklist">Checklist</a></nav>
+        <h2 id="what">What to back up</h2>
+        <p>Back up the InvoiceGen store and any PDFs you want to retain. The store contains editable records, not the PDF files you exported.</p>
+        <ul>
+          <li><strong>macOS:</strong> The app and CLI default to <code>~/Documents/InvoiceGen/store.json</code>. If it is missing after an upgrade, InvoiceGen can copy the legacy store from <code>~/Library/Application Support/InvoiceGen/store.json</code> without deleting it.</li>
+          <li><strong>Linux:</strong> The CLI defaults to <code>~/.local/share/invoicegen-app/store.json</code>, or <code>$XDG_DATA_HOME/invoicegen-app/store.json</code> when that environment variable is set.</li>
+        </ul>
+        <p>Set <code>INVOICEGEN_APP_STORE</code> to override the default. On the CLI, <code>--store PATH</code> selects a store for one command, and <code>invoicegen store path</code> shows the active location, including any override or CLI configuration.</p>
+        <h2 id="app">Back up and restore in the Mac app</h2>
+        <ol>
+          <li>Open InvoiceGen Settings and choose <strong>Export Backup</strong>. Save the file somewhere you can access if your Mac is lost or replaced.</li>
+          <li>Before restoring, export the current store so you can recover newer records. In Settings, choose <strong>Restore Backup</strong> and select the backup you intend to use.</li>
+          <li>Check that a known client and invoice are present after the restore.</li>
+        </ol>
+        <p class="note"><strong>Restore replaces the active store; it does not merge records.</strong></p>
+        <h2 id="cli">Back up and restore with the CLI</h2>
+        <p>Check the active store, then export it to a new backup file:</p>
+        <pre><code>invoicegen store path
+invoicegen store export \
+  ./invoicegen-backup.json</code></pre>
+        <p>To verify that backup without touching your active store, restore into a temporary directory and check the invoice list:</p>
+        <pre><code>check=$(mktemp -d)
+invoicegen --store \
+  "$check/store.json" \
+  store restore \
+  invoicegen-backup.json --force
+invoicegen --store \
+  "$check/store.json" \
+  invoice list</code></pre>
+        <p>To replace the active store instead, confirm its path and export a fresh backup of it first. Then run <code>invoicegen store restore ./invoicegen-backup.json --force</code> with the backup you intend to restore.</p>
+        <h2 id="checklist">Backup checklist</h2>
+        <ul>
+          <li>Export the store before bulk edits, upgrades, or changing machines.</li>
+          <li>Archive sent PDFs separately and use encrypted backups for sensitive billing data.</li>
+          <li>Keep at least one backup off the disk that holds the original data.</li>
+        </ul>
       </article>
     </main>
     <footer class="site-footer">

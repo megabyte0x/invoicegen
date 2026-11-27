@@ -13,6 +13,7 @@ const cleanResourceRoutes = {
   '/alternatives/manta': '/alternatives/manta.html',
   '/changelog': '/changelog.html',
   '/cli': '/cli.html',
+  '/docs': '/docs.html',
   '/docs/backup-restore': '/docs/backup-restore.html',
   '/docs/local-first-invoicing': '/docs/local-first-invoicing.html',
   '/launch-kit': '/launch-kit.html',

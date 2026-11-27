@@ -6,6 +6,7 @@ macOS app. The Rust CLI uses the same data format for scripting and automation.
 Your invoice data stays on your machine; no account or cloud service is required.
 
 [Website](https://invoicegen.megabyte.sh/) ·
+[Docs](https://invoicegen.megabyte.sh/docs) ·
 [CLI guide](https://invoicegen.megabyte.sh/cli) ·
 [Changelog](https://invoicegen.megabyte.sh/changelog)
 

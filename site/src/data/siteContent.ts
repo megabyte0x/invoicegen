@@ -47,6 +47,7 @@ export const navItems = [
   { id: 'overview', label: 'Overview', href: '#overview' },
   { id: 'features', label: 'Features', href: '#features' },
   { id: 'faq', label: 'FAQ', href: '#faq' },
+  { id: 'docs', label: 'Docs', href: '/docs' },
 ] as const;
 
 export const facts: readonly FactItem[] = [
@@ -129,6 +130,6 @@ export const faqItems: readonly FAQItem[] = [
     id: 'backup',
     question: 'How do I back up my data?',
     answer:
-      'Use Export Backup and Restore Backup in Settings, or run invoicegen store export PATH and invoicegen store restore PATH --force from the CLI. Standard backups like Time Machine can also capture the local application support data.',
+      'Use Export Backup and Restore Backup in Settings, or run invoicegen store export PATH and invoicegen store restore PATH --force from the CLI. Standard backups like Time Machine can also capture the store in your Documents folder.',
   },
 ];

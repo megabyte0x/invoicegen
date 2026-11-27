@@ -6,7 +6,8 @@ InvoiceGen is a local-first invoicing workspace for macOS that combines a native
 
 ## Main pages
 - [Homepage](https://invoicegen.megabyte.sh/): Product overview, download link, feature summary, privacy position, and macOS support details.
-- [Rust CLI](https://invoicegen.megabyte.sh/cli): Scriptable invoice generation, local store commands, npm/source installation, and automation use cases.
+- [Documentation](https://invoicegen.megabyte.sh/docs): Mac app quick start, CLI and backup guides, and development links.
+- [Rust CLI](https://invoicegen.megabyte.sh/cli): Installation with npm, Homebrew, or Cargo, plus a sample invoice and PDF export workflow.
 - [Privacy](https://invoicegen.megabyte.sh/privacy): Local data model, no-hosted-store positioning, sensitive invoice fields, and backup guidance.
 - [Local-first invoicing guide](https://invoicegen.megabyte.sh/docs/local-first-invoicing): Explains the local-first invoice workflow and when it fits freelancers or small teams.
 - [Backup and restore guide](https://invoicegen.megabyte.sh/docs/backup-restore): App and CLI guidance for exporting, restoring, and protecting invoice store backups.

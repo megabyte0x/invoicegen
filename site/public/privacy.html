@@ -65,9 +65,10 @@
 <article class="card"><strong>User-controlled backups</strong><p>Backups are files the user can export, inspect, move, or include in normal Mac backup routines.</p></article></div>
       </section>
       <article class="wrap content">
-        <nav class="toc"><a href="#local-data">Local data</a><a href="#cloud-tools">Cloud tradeoffs</a><a href="#sensitive-fields">Sensitive fields</a><a href="#backups">Backups</a></nav>
+        <p><a href="/docs">← Documentation</a></p>
+        <nav class="toc" aria-label="On this page"><a href="#local-data">Local data</a><a href="#cloud-tools">Cloud tradeoffs</a><a href="#sensitive-fields">Sensitive fields</a><a href="#backups">Backups</a></nav>
 <h2 id="local-data">Where does InvoiceGen keep invoice data?</h2>
-<p>InvoiceGen stores its local app data in the user's macOS application support data and lets the CLI point at explicit store files for tests, migrations, and scripted workflows. The local store contains the practical invoice records users expect: business profile details, clients, projects, payment instructions, invoice numbers, line items, status, issue dates, due dates, tax fields, terms, and notes.</p>
+<p>On macOS, InvoiceGen stores app data in <code>~/Documents/InvoiceGen/store.json</code> by default. That file contains your business profile, clients, projects, payment details, and invoice records. See the <a href="/docs/backup-restore#what">backup guide</a> for Linux paths, overrides, and the legacy Mac location.</p>
 <h2 id="cloud-tools">How is this different from cloud invoice software?</h2>
 <p>Cloud invoicing tools can be helpful when teams need hosted collaboration, online payments, or accounting integrations. They also introduce account management, sync behavior, pricing tiers, data-retention policies, and vendor availability risk. InvoiceGen takes the opposite position for simple freelancer invoicing: the invoice generator should run locally, export a PDF-ready invoice, and let the user decide where backups live.</p>
 <div class="table-region" role="region" aria-label="InvoiceGen and hosted-tool privacy comparison" tabindex="0"><table><thead><tr><th>Need</th><th>InvoiceGen approach</th><th>Hosted-tool approach</th></tr></thead><tbody><tr><td>Data ownership</td><td>Local files on your Mac</td><td>Vendor-controlled hosted records</td></tr><tr><td>Setup</td><td>No account required for the app</td><td>Signup and billing account often required</td></tr><tr><td>Automation</td><td>Rust CLI using the same local store</td><td>Remote API or browser workflow</td></tr></tbody></table></div><p class="table-scroll-hint" aria-hidden="true">Scroll horizontally to compare every column.</p>
@@ -75,7 +76,6 @@
 <p>Invoices can contain names, addresses, emails, tax notes, project context, bank instructions, and payment references. InvoiceGen's local-first model reduces unnecessary exposure by avoiding a hosted invoice database. Users should still protect their Mac account, disk, exported PDFs, and backups because local ownership also means local security practices matter.</p>
 <h2 id="backups">How should privacy-conscious users back up invoices?</h2>
 <p>Use InvoiceGen's export workflow or the CLI store export command before changing machines, testing automations, or doing bulk edits. Store backups in locations that match the sensitivity of client billing data. If Time Machine, encrypted external disks, or private cloud drives are used, treat the invoice backup as business data rather than a generic document.</p>
-<p class="note">Best backlink anchors for this page: <strong>privacy-first invoice app</strong>, <strong>offline invoice generator for Mac</strong>, and <strong>local invoice data on macOS</strong>.</p>
       </article>
     </main>
     <footer class="site-footer">

@@ -65,17 +65,17 @@
 <article class="card"><strong>Export when needed</strong><p>PDF-ready invoice output and backup exports let users move data intentionally.</p></article></div>
       </section>
       <article class="wrap content">
-        <nav class="toc"><a href="#definition">Definition</a><a href="#who">Who it fits</a><a href="#workflow">Workflow</a><a href="#limits">Limits</a></nav>
+        <p><a href="/docs">← Documentation</a></p>
+        <nav class="toc" aria-label="On this page"><a href="#definition">Definition</a><a href="#who">Who it fits</a><a href="#workflow">Workflow</a><a href="#limits">Limits</a></nav>
 <h2 id="definition">What is local-first invoicing?</h2>
 <p>Local-first invoicing is an approach where invoice records, client details, payment instructions, and invoice drafts are useful on the user's own machine first. A hosted service may still be useful for payment collection or accounting later, but the source invoice workflow does not disappear when an account is closed, a browser session expires, or a subscription changes.</p>
 <p>For freelancers, consultants, and very small teams, this can be enough. They often need clean PDF invoices, predictable invoice numbers, project context, payment details, and a way to preserve records for taxes or client questions. They may not need a full accounting platform for every invoice.</p>
 <h2 id="who">Who is a local-first invoice generator for?</h2>
 <ul><li>Freelancers who invoice a few clients and want a private, focused workflow.</li><li>Developers who want a scriptable invoice CLI instead of a browser-only form.</li><li>Consultants who want client and project records without moving every detail into a cloud accounting suite.</li><li>Small teams that prefer local backups and explicit exports before automation.</li></ul>
 <h2 id="workflow">A practical local-first workflow</h2>
-<ol><li>Create or update clients and projects in the native Mac app.</li><li>Add payment details, terms, line items, dates, taxes, and notes.</li><li>Preview the invoice and export a PDF-ready document.</li><li>Use the Rust CLI for repeatable listing, rendering, exporting, restoring, and agent workflows.</li><li>Back up the local store before bulk changes or machine moves.</li></ol>
+<ol><li>Create or update clients and projects in the native Mac app.</li><li>Add payment details, terms, line items, dates, taxes, and notes.</li><li>Review the invoice in the preview and choose <strong>Export PDF…</strong> to save a file you can send.</li><li>Use the <a href="/cli">CLI</a> to list invoices and generate PDFs from scripts.</li><li><a href="/docs/backup-restore">Back up the local store</a> before bulk changes or machine moves.</li></ol>
 <h2 id="limits">When a hosted tool may be better</h2>
 <p>Local-first does not mean every business should avoid hosted software. If a team needs multi-user approvals, cloud payment links, accounting-ledger sync, payroll, bank reconciliation, or accountant-managed workflows, a larger accounting suite may be the right tool. InvoiceGen is intentionally focused on private macOS invoice generation and scriptable local workflows.</p>
-<p class="note">Best backlink anchors for this page: <strong>local-first invoice generator macOS</strong>, <strong>local-first invoicing</strong>, and <strong>private invoice workflow</strong>.</p>
       </article>
     </main>
     <footer class="site-footer">

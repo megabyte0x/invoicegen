@@ -65,25 +65,41 @@
 <article class="card"><strong>Agent-friendly</strong><p>Structured JSON, CSV, TSV, and text output make InvoiceGen useful for automation and coding agents.</p></article></div>
       </section>
       <article class="wrap content">
-        <nav class="toc"><a href="#commands">Commands</a><a href="#automation">Automation use cases</a><a href="#install">Install</a><a href="#compare">Why not a browser generator?</a></nav>
-<h2 id="commands">What can the InvoiceGen CLI do?</h2>
-<p>The InvoiceGen CLI is a local-first invoice generation tool written in Rust. It supports workflows for the business profile, clients, projects, payment details, invoices, local store backups, shell completions, and summaries. The CLI is designed for people who want a private invoice app on macOS but still need scriptable commands for recurring work, audits, exports, and agent-driven operations.</p>
-<pre><code>invoicegen --help
-invoicegen --store ./invoicegen-store.json seed-sample --force
-invoicegen --store ./invoicegen-store.json invoice list --format json
-invoicegen --store ./invoicegen-store.json invoice render INV-2026-0001 --output ./exports
-invoicegen --store ./invoicegen-store.json store export ./invoicegen-backup.json</code></pre>
-<h2 id="automation">Automation use cases</h2>
-<ul><li>Create draft invoices from a client/project workflow and review them in the macOS app before sending.</li><li>Export invoice data before migrations, operating-system upgrades, or machine changes.</li><li>Generate local summaries for outstanding, overdue, sent, paid, and draft invoices.</li><li>Let an AI coding agent inspect invoice data without needing an account, cloud API, or hosted billing system.</li></ul>
-<h2 id="install">Install the CLI</h2>
-<p>The npm wrapper package exposes the shorter <code>invoicegen</code> command and selects the matching native binary package for the current operating system and CPU. Developers can also build directly from source with Cargo.</p>
-<pre><code>npm install -g @megabyte0x/invoicegen
-invoicegen --help
+        <p><a href="/docs">← Documentation</a></p>
+        <nav class="toc" aria-label="On this page"><a href="#install">Install</a><a href="#commands">Quick start</a><a href="#automation">Automation</a><a href="#compare">CLI or browser?</a></nav>
+        <h2 id="install">Install the CLI</h2>
+        <p>Use npm on macOS or Linux (ARM64 or x86-64):</p>
+        <pre><code>npm install -g \
+  @megabyte0x/invoicegen</code></pre>
+        <p>Or use Homebrew on macOS:</p>
+        <pre><code>brew install \
+  megabyte0x/tap/invoicegen</code></pre>
+        <p>Both install the <code>invoicegen</code> command. To build from a local checkout, run <code>cargo install --locked --path .</code> and use <code>invoicegen-rs</code> in place of <code>invoicegen</code>.</p>
 
-cargo install --git https://github.com/megabyte0x/invoicegen invoicegen-rs</code></pre>
-<h2 id="compare">Why use a CLI instead of a browser-only invoice generator?</h2>
-<p>Browser invoice generators are useful for one-off PDFs, but they are usually poor fits for repeatable invoice operations. InvoiceGen keeps clients, projects, payment details, invoice numbers, line items, and backups in a local store that can be validated and reused. That makes it a better fit for freelancers and small teams who care about privacy, reproducibility, and local control while still wanting fast PDF-ready invoice output.</p>
-<p class="note">Best backlink anchors for this page: <strong>Rust invoice CLI</strong>, <strong>scriptable invoice generator</strong>, <strong>local-first invoice automation</strong>, and <strong>open-source invoice CLI</strong>.</p>
+        <h2 id="commands">Generate a sample invoice PDF</h2>
+        <p>Create a temporary store so the example does not touch your real invoices. Pass <code>--store</code> on every command that uses the sample data:</p>
+        <pre><code>demo=$(mktemp -d)
+invoicegen --store \
+  "$demo/store.json" seed-sample
+invoicegen --store \
+  "$demo/store.json" \
+  invoice list --format json
+invoice="INV-$(date -u +%Y)-0001"
+invoicegen --store \
+  "$demo/store.json" \
+  invoice render "$invoice" \
+  --output "$demo"</code></pre>
+        <p>The PDF is saved as <code>$invoice.pdf</code> inside <code>$demo</code>. Use an existing directory for <code>--output</code> to name the PDF after the invoice, or pass the full PDF file path. Omit <code>--output</code> for a text preview.</p>
+
+        <h2 id="automation">Automate invoice workflows</h2>
+        <ul>
+          <li>Run <code>invoicegen --help</code> to see commands, or <code>invoicegen invoice --help</code> for invoice actions.</li>
+          <li>Use <code>invoicegen invoice list --status overdue --format json</code> for a list of overdue invoices. List, show, summary, and config commands support text, TSV, CSV, and JSON.</li>
+          <li>Run <code>invoicegen store path</code> to see which store is active. See the <a href="/docs/backup-restore">backup and restore guide</a> before running commands that replace data.</li>
+          <li>For agent-driven workflows, see the <a href="/SKILL.md">InvoiceGen agent guide</a>.</li>
+        </ul>
+        <h2 id="compare">Why use a CLI instead of a browser-only invoice generator?</h2>
+        <p>A browser generator can be convenient for a one-off PDF. The CLI lets you reuse your clients, projects, and payment details for repeatable work, and review the same records in the macOS app.</p>
       </article>
     </main>
     <footer class="site-footer">

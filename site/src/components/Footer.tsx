@@ -14,6 +14,7 @@ const footerGroups = [
   {
     title: 'Guides',
     links: [
+      { href: '/docs', label: 'Documentation' },
       { href: '/docs/local-first-invoicing', label: 'Local-first guide' },
       { href: '/docs/backup-restore', label: 'Backup guide' },
       { href: '/launch-kit', label: 'Launch kit' },

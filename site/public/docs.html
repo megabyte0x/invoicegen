@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>InvoiceGen documentation</title>
+    <meta name="description" content="Install InvoiceGen, export your first invoice PDF, use the CLI, and learn where to find and back up your invoice data." />
+    <link rel="canonical" href="https://invoicegen.megabyte.sh/docs" />
+    <meta property="og:title" content="InvoiceGen documentation" />
+    <meta property="og:site_name" content="InvoiceGen" />
+    <meta property="og:image" content="https://invoicegen.megabyte.sh/assets/invoicegen-social-preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://invoicegen.megabyte.sh/assets/invoicegen-social-preview.png" />
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <script src="/assets/theme.js"></script>
+    <link rel="stylesheet" href="/assets/seo-page.css" />
+  </head>
+  <body>
+    <header class="wrap site-top">
+      <a class="brand" href="/" aria-label="InvoiceGen home"><img src="/assets/invoicegen-logo-128.png" alt="" width="34" height="34" /> InvoiceGen</a>
+      <nav class="top-links" aria-label="Primary navigation">
+        <a href="/docs" aria-current="page">Docs</a>
+        <a href="/changelog">Changelog</a>
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark and light theme">
+          <span aria-hidden="true">◐</span>
+          <span data-theme-label>Dark theme</span>
+        </button>
+        <a class="button" href="https://github.com/megabyte0x/invoicegen/releases/latest">Download</a>
+      </nav>
+    </header>
+    <main>
+      <section class="wrap hero" aria-labelledby="docs-title">
+        <p class="eyebrow">Get started</p>
+        <h1 id="docs-title">InvoiceGen documentation</h1>
+        <p class="lede">Create your first invoice in the Mac app, automate repeat work with the CLI, and keep a backup of your invoice data.</p>
+        <nav class="toc" aria-label="On this page">
+          <a href="#mac-app">Mac app</a>
+          <a href="#guides">Guides</a>
+          <a href="#development">Development</a>
+        </nav>
+      </section>
+      <div class="wrap content">
+        <section aria-labelledby="mac-app">
+          <h2 id="mac-app">Create your first invoice on macOS</h2>
+          <p>InvoiceGen requires macOS 14 Sonoma or later. Download the <code>.dmg</code> from the <a href="https://github.com/megabyte0x/invoicegen/releases/latest">latest release</a>, open it, and drag InvoiceGen into Applications.</p>
+          <ol>
+            <li>Enter your business details and add a client. Add a project if you want to track the work separately.</li>
+            <li>Create an invoice for the client. Add line items, payment details, and a due date.</li>
+            <li>Review the invoice in the preview, then choose <strong>Export PDF…</strong> to save a copy to send.</li>
+          </ol>
+        </section>
+        <section aria-labelledby="guides">
+          <h2 id="guides">Guides</h2>
+          <div class="grid">
+            <article class="card"><strong><a href="/cli">Use the CLI</a></strong><p>Install on macOS or Linux, then generate a sample PDF without touching your real invoices.</p></article>
+            <article class="card"><strong><a href="/docs/backup-restore">Back up and restore</a></strong><p>Find your store, export a backup, and verify a restore before replacing live data.</p></article>
+            <article class="card"><strong><a href="/docs/local-first-invoicing">Understand local-first invoicing</a></strong><p>Learn what stays on your machine and when you might still need hosted tools.</p></article>
+          </div>
+          <p>See also: <a href="/privacy">Privacy and local data</a> · <a href="/SKILL.md">CLI workflow for agents</a> · <a href="/changelog">Release notes</a></p>
+        </section>
+        <section aria-labelledby="development">
+          <h2 id="development">Development</h2>
+          <p>The <a href="https://github.com/megabyte0x/invoicegen#development">GitHub README</a> has build and verification commands for the Swift app, Rust CLI, and website. See the <a href="https://github.com/megabyte0x/invoicegen/blob/main/docs/releases.md">release guide</a> for packaging and publishing.</p>
+        </section>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <p><a href="https://github.com/megabyte0x/invoicegen">GitHub repository</a> · <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0 license</a></p>
+      </div>
+    </footer>
+  </body>
+</html>
