@@ -5,8 +5,8 @@ import XCTest
 /// The app with a store that is valid JSON and otherwise wrong, and with a disk that says no.
 @MainActor
 final class AppModelRobustnessTests: XCTestCase {
-    /// The wait until a date after the year 2554 is more nanoseconds than fit into 64 bits. The
-    /// app stopped while it launched, every time, until someone edited the store by hand.
+    /// 584 years are more nanoseconds than fit into 64 bits. The app stopped while it launched,
+    /// every time, until someone edited the store by hand.
     func testDateInTheFarFutureDoesNotStopTheLaunch() throws {
         let store = LocalInvoiceStore(url: AppFixtures.temporaryStoreURL())
         let dateFar = Date(timeIntervalSince1970: 253_370_764_800)

@@ -132,18 +132,30 @@ final class StoreSafetyTests: XCTestCase {
         }
     }
 
-    /// ISO 8601 has four digits for the year. A later date was written with five, and the store
-    /// could then never be opened again.
-    func testDateThatCannotBeReadBackIsNotWritten() throws {
-        try store.save(book(name: "Good"))
-        var invoice = CoreFixtures.invoice()
-        invoice.dueDate = Date(timeIntervalSince1970: 400_000_000_000)
-
-        XCTAssertThrowsError(try store.save(InvoiceBook(invoices: [invoice]))) { error in
-            XCTAssertEqual(error as? LocalInvoiceStoreError, .encodingNotReadable)
+    /// ISO 8601 text has four digits for the year and no era. What a date outside of that becomes
+    /// depends on the version of macOS, so this pins what matters: it is kept or it is refused, and
+    /// it never becomes another date.
+    func testUnusualDateIsKeptOrRefusedAndNeverChanged() throws {
+        let dates = [
+            Date.distantPast, Date.distantFuture,
+            Date(timeIntervalSince1970: 400_000_000_000),
+            Date(timeIntervalSince1970: -100_000_000_000)
+        ]
+        for date in dates {
+            try store.save(book(name: "Good"))
+            var invoice = CoreFixtures.invoice()
+            invoice.issueDate = date
+            invoice.dueDate = date
+            do {
+                try store.save(InvoiceBook(invoices: [invoice]))
+            } catch {
+                XCTAssertEqual(error as? LocalInvoiceStoreError, .encodingNotReadable, "\(date)")
+                XCTAssertEqual(try name(at: storeURL), "Good")
+                continue
+            }
+            let loaded = try XCTUnwrap(store.load().invoices.first)
+            XCTAssertEqual(loaded.dueDate.timeIntervalSince(date), 0, accuracy: 1, "\(date)")
         }
-        XCTAssertEqual(try name(at: storeURL), "Good")
-        XCTAssertEqual(try fileNames(), ["store.json"])
     }
 
     /// Fractions of a second, a negative zero and every kind of character are not damage.

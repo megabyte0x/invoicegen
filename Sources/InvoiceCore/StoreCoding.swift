@@ -27,12 +27,11 @@ enum StoreCoding {
         return book
     }
 
-    /// Encodes a book and proves that the bytes can be read again, before anything replaces the
-    /// store on disk.
+    /// Encodes a book and proves that the bytes hold it, before anything replaces the store on disk.
     ///
-    /// The proof compares bytes and not books, because a date loses its fraction of a second on
-    /// the way to disk. That loss is intended, and it happens only once: the bytes of what was
-    /// read back have to be the same bytes.
+    /// The proof cannot be that the two books are equal, because a date loses its fraction of a
+    /// second on the way to disk. That is intended, and it is all that may be lost: the book that
+    /// was read back gives the same bytes again, and no date has moved by a second or more.
     static func encodeVerified(_ book: InvoiceBook) throws -> Data {
         let data = try encode(book)
         let bookRead: InvoiceBook
@@ -41,12 +40,45 @@ enum StoreCoding {
         } catch {
             throw LocalInvoiceStoreError.encodingNotReadable
         }
-        guard bookRead.invoices.count == book.invoices.count else {
-            throw LocalInvoiceStoreError.encodingNotReadable
-        }
         guard try encode(bookRead) == data else {
             throw LocalInvoiceStoreError.encodingNotReadable
         }
+        guard try datesAreKept(in: bookRead, from: book) else {
+            throw LocalInvoiceStoreError.encodingNotReadable
+        }
         return data
+    }
+
+    /// Equal bytes are not enough for a date. Text without an era turns a year before our time into
+    /// one after it, and that reads and writes the same from then on.
+    private static func datesAreKept(
+        in bookRead: InvoiceBook,
+        from book: InvoiceBook
+    ) throws -> Bool {
+        let dates = try Self.dates(in: book)
+        let datesRead = try Self.dates(in: bookRead)
+        guard dates.count == datesRead.count else { return false }
+        return zip(dates, datesRead).allSatisfy { date, dateRead in
+            abs(date.timeIntervalSince(dateRead)) < 1
+        }
+    }
+
+    /// Lets the encoder find the dates, so that a date in a new field is never forgotten here.
+    private static func dates(in book: InvoiceBook) throws -> [Date] {
+        let collector = DateCollector()
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            collector.dates.append(date)
+            var container = encoder.singleValueContainer()
+            try container.encode(0)
+        }
+        _ = try encoder.encode(book)
+        return collector.dates
+    }
+
+    /// Unchecked, because the encoder calls its strategy on the thread that encodes, before
+    /// `encode` returns.
+    private final class DateCollector: @unchecked Sendable {
+        var dates: [Date] = []
     }
 }

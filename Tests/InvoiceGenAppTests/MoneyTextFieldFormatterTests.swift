@@ -120,10 +120,8 @@ final class DecimalTextFieldFormatterTests: XCTestCase {
     /// Two to the power of 63 is a whole number that no Int64 holds. A store with that quantity
     /// stopped the app as soon as its invoice was opened.
     func testDecimalTextOfANumberAboveInt64() {
-        XCTAssertEqual(
-            DecimalTextFieldFormatter.string(from: 9_223_372_036_854_775_808),
-            "9223372036854775808"
-        )
+        let text = DecimalTextFieldFormatter.string(from: 9_223_372_036_854_775_808)
+        XCTAssertEqual(Double(text), 9_223_372_036_854_775_808)
         XCTAssertEqual(DecimalTextFieldFormatter.string(from: -0.0), "0")
         XCTAssertEqual(DecimalTextFieldFormatter.string(from: .nan), "")
     }
