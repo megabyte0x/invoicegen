@@ -146,6 +146,11 @@ jobs:
           SWIFT
           swift "$RUNNER_TEMP/compare.swift" dist/render-before dist/render
 
+          echo "Strict concurrency warnings:"
+          swift build --scratch-path "$RUNNER_TEMP/strict" -Xswiftc -strict-concurrency=complete \
+            2>&1 | grep "warning:" | sort -u | tee "$RUNNER_TEMP/strict.txt" | cut -c1-300 || true
+          wc -l < "$RUNNER_TEMP/strict.txt"
+
       - name: Upload pictures from before the port
         if: always()
         uses: actions/upload-artifact@v4
