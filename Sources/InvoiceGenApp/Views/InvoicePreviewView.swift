@@ -44,9 +44,9 @@ struct InvoicePreviewView: View {
         .background(Color.runeyPreviewBackground)
         .sheet(isPresented: $isChoosingMailMethod) {
             MailInvoiceMethodSheet {
-                dismissMailMethodSheet(then: mailInvoiceWithMailApp)
+                dismissMailMethodSheet { mailInvoiceWithMailApp() }
             } useBrowser: {
-                dismissMailMethodSheet(then: mailInvoiceWithBrowser)
+                dismissMailMethodSheet { mailInvoiceWithBrowser() }
             } cancel: {
                 isChoosingMailMethod = false
             }
