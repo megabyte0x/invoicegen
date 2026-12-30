@@ -46,8 +46,32 @@ jobs:
           swift --version
           sw_vers
 
+      # The flag is passed here and not set in Package.swift, because a newer compiler may add a
+      # warning, and that must not stop anyone from building a release from its source.
       - name: Build
-        run: swift build
+        run: swift build -Xswiftc -warnings-as-errors
 
       - name: Test
-        run: swift test
+        env:
+          INVOICEGEN_RENDER_DIRECTORY: ${{ github.workspace }}/dist/render
+        run: swift test -Xswiftc -warnings-as-errors
+
+      - name: Upload pictures of the screens and invoices
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-app-renders
+          path: dist/render
+          if-no-files-found: error
+
+      # Without signing variables this makes an ad-hoc signed disk image. It cannot be handed out,
+      # but it shows before a tag is pushed that a release can be packaged.
+      - name: Package
+        run: ./script/package_release.sh
+
+      - name: Upload disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-app-disk-image
+          path: dist/release/*.dmg
+          if-no-files-found: error
