@@ -6,19 +6,38 @@ enum DraftOrigin: Equatable {
     case persisted
 }
 
+/// One entity while it is edited, next to what it was when editing began.
 struct DraftSession<Value: Equatable>: Equatable {
-    var origin: DraftOrigin
-    var baseline: Value
+    private(set) var origin: DraftOrigin
+    private(set) var baseline: Value
     var value: Value
 
+    init(origin: DraftOrigin, baseline: Value, value: Value) {
+        self.origin = origin
+        self.baseline = baseline
+        self.value = value
+    }
+
+    /// A new entity is dirty from the start: it is not in the store yet, so leaving loses it.
     var isDirty: Bool {
-        origin == .new || value != baseline
+        switch origin {
+        case .new: return true
+        case .persisted: return value != baseline
+        }
     }
 
     mutating func markCommitted(_ committed: Value) {
         origin = .persisted
         baseline = committed
         value = committed
+        precondition(!isDirty)
+    }
+
+    /// For a change that has happened in the store. It is not an edit, so it must not make a clean
+    /// draft dirty, and cancelling must not bring the old state back.
+    mutating func updateBaselineAndValue(_ update: (inout Value) -> Void) {
+        update(&baseline)
+        update(&value)
     }
 }
 
@@ -27,48 +46,30 @@ struct WorkspaceSettingsDraft: Equatable {
     var paymentAcceptanceDetails: [PaymentAcceptanceDetail]
 }
 
-enum DraftKind: String, Equatable {
+extension WorkspaceSettingsDraft {
+    init(book: InvoiceBook) {
+        self.init(
+            businessProfile: book.businessProfile,
+            paymentAcceptanceDetails: book.paymentAcceptanceDetails
+        )
+    }
+}
+
+/// In the order in which a person is asked about unsaved changes.
+enum DraftKind: String, CaseIterable, Equatable {
     case invoice
     case client
     case project
     case settings
-}
 
-extension DraftKind {
     var displayName: String {
         switch self {
-        case .invoice: "invoice"
-        case .client: "client"
-        case .project: "project"
-        case .settings: "business and payment"
+        case .invoice: return "invoice"
+        case .client: return "client"
+        case .project: return "project"
+        case .settings: return "business and payment"
         }
     }
-}
-
-enum StoreReplacementRequest: Equatable {
-    case reloadFromDisk
-    case sampleData
-    case backup(URL)
-
-    var actionTitle: String {
-        switch self {
-        case .reloadFromDisk: "Reload From Disk"
-        case .sampleData: "Seed Sample Data"
-        case .backup: "Restore Backup"
-        }
-    }
-}
-
-struct PendingStoreReplacement: Equatable {
-    let sceneID: UUID
-    let request: StoreReplacementRequest
-}
-
-struct StoreReplacementFeedback: Equatable, Identifiable {
-    let id = UUID()
-    let sceneID: UUID
-    let message: String
-    let isError: Bool
 }
 
 enum NavigationIntent: Equatable {

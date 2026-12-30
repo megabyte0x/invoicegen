@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// The first line of every editor. Return saves, wherever the focus is.
 struct EditorActionBar: View {
     var title: String
     var isDirty: Bool

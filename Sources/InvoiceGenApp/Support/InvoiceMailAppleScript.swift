@@ -1,64 +1,66 @@
 import Foundation
 
+/// Opens a message with an attachment in Apple Mail. A link cannot carry an attachment, so this
+/// takes a script.
 enum InvoiceMailAppleScript {
+    private static let mailApplicationPath = "/System/Applications/Mail.app"
+
     static func compose(draft: InvoiceMailDraft, attachmentURL: URL) throws {
-        guard let script = NSAppleScript(source: source(draft: draft, attachmentURL: attachmentURL)) else {
-            throw NSError(
-                domain: "InvoiceGen.MailAppleScript",
-                code: -1,
-                userInfo: [
-                    NSLocalizedDescriptionKey: "Mail could not compile the invoice email script."
-                ]
-            )
+        let scriptSource = source(draft: draft, attachmentURL: attachmentURL)
+        guard let script = NSAppleScript(source: scriptSource) else {
+            throw InvoiceMailError.scriptNotCompiled
         }
 
         var errorInfo: NSDictionary?
         script.executeAndReturnError(&errorInfo)
-
         if let errorInfo {
-            throw NSError(
-                domain: "InvoiceGen.MailAppleScript",
-                code: errorInfo[NSAppleScript.errorNumber] as? Int ?? -1,
-                userInfo: [
-                    NSLocalizedDescriptionKey: errorInfo[NSAppleScript.errorMessage] as? String
-                        ?? "Mail could not create the invoice email."
-                ]
+            throw InvoiceMailError.scriptFailed(
+                message: errorInfo[NSAppleScript.errorMessage] as? String
             )
         }
     }
 
     static func source(draft: InvoiceMailDraft, attachmentURL: URL) -> String {
-        let recipientLines = draft.recipients.map {
-            "        make new to recipient at end of to recipients with properties {address:\(stringLiteral($0))}"
+        precondition(attachmentURL.isFileURL)
+        let recipientLines = draft.recipients.map { recipient in
+            "\n        make new to recipient at end of to recipients"
+                + " with properties {address:\(stringLiteral(recipient))}"
         }
-        .joined(separator: "\n")
-
-        let recipientBlock = recipientLines.isEmpty ? "" : "\n\(recipientLines)"
+        .joined()
+        let mail = stringLiteral(mailApplicationPath)
+        let properties = [
+            "subject:\(stringLiteral(draft.subject))",
+            "content:\(multilineStringExpression(draft.body))",
+            "visible:true"
+        ]
+        .joined(separator: ", ")
+        let attachment = "make new attachment with properties {file name:attachmentFile}"
+            + " at after the last paragraph"
 
         return """
         set attachmentFile to POSIX file \(stringLiteral(attachmentURL.path))
-        using terms from application \(stringLiteral(mailApplicationPath))
-            tell application \(stringLiteral(mailApplicationPath))
+        using terms from application \(mail)
+            tell application \(mail)
                 activate
-                set newMessage to make new outgoing message with properties {subject:\(stringLiteral(draft.subject)), content:\(multilineStringExpression(draft.body)), visible:true}
-                tell newMessage\(recipientBlock)
-                    make new attachment with properties {file name:attachmentFile} at after the last paragraph
+                set newMessage to make new outgoing message with properties {\(properties)}
+                tell newMessage\(recipientLines)
+                    \(attachment)
                 end tell
             end tell
         end using terms from
         """
     }
 
-    private static let mailApplicationPath = "/System/Applications/Mail.app"
-
-    private static func multilineStringExpression(_ value: String) -> String {
-        value.components(separatedBy: .newlines)
+    private static func multilineStringExpression(_ text: String) -> String {
+        text.components(separatedBy: .newlines)
             .map(stringLiteral)
             .joined(separator: " & return & ")
     }
 
-    private static func stringLiteral(_ value: String) -> String {
-        let escaped = value
+    /// Everything from the invoice passes through here. Without the escapes, a quotation mark in
+    /// the name of a client would end the string and the rest would run as a script.
+    private static func stringLiteral(_ text: String) -> String {
+        let escaped = text
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         return "\"\(escaped)\""

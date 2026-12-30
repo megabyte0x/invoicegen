@@ -1,37 +1,12 @@
 import Foundation
-import SwiftUI
 import InvoiceCore
+import SwiftUI
 
-enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case dashboard
-    case invoices
-    case clients
-    case projects
-    case settings
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .dashboard: return "Dashboard"
-        case .invoices: return "Invoices"
-        case .clients: return "Clients"
-        case .projects: return "Projects"
-        case .settings: return "Business & Payments"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .dashboard: return "chart.bar.doc.horizontal"
-        case .invoices: return "doc.text"
-        case .clients: return "person.2"
-        case .projects: return "folder"
-        case .settings: return "gearshape"
-        }
-    }
-}
-
+/// Everything the windows show, and the only place that writes the store.
+///
+/// Editors never change the book. They change a draft, and committing a draft makes a changed copy
+/// of the book, saves it, and only then puts it in the place of the old one. If saving fails, what
+/// is on the screen and what is on disk are still the same.
 @MainActor
 final class AppModel: ObservableObject {
     @Published var book: InvoiceBook
@@ -59,7 +34,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var automaticGenerationCheckScheduledFor: Date?
 
     let store: LocalInvoiceStore
-    var loadedStoreSuccessfully: Bool
+    /// False after the store could not be read. Nothing is saved in that state, because the book
+    /// is empty then and the file on disk is not.
+    private(set) var loadedStoreSuccessfully: Bool
     private var automaticGenerationCheckTask: Task<Void, Never>?
 
     init(store: LocalInvoiceStore = LocalInvoiceStore()) {
@@ -79,15 +56,8 @@ final class AppModel: ObservableObject {
         automaticGenerationCheckTask?.cancel()
     }
 
-    var hasDirtyDraft: Bool {
-        invoiceDraft?.isDirty == true ||
-            clientDraft?.isDirty == true ||
-            projectDraft?.isDirty == true ||
-            settingsDraft?.isDirty == true ||
-            !transientEditorInputIssues.isEmpty
-    }
-
     func presentEditorIssues(_ issues: [EditorIssue]) {
+        precondition(!issues.isEmpty, "there is something to present")
         editorIssues = issues
         focusedEditorField = issues.first?.field
     }
@@ -106,19 +76,6 @@ final class AppModel: ObservableObject {
         draftCommandTargetPendingCancellation = target
     }
 
-    func reload() {
-        do {
-            book = try store.load()
-            loadedStoreSuccessfully = true
-            errorMessage = nil
-            runScheduledAutomaticGenerationCheck(now: Date())
-        } catch {
-            loadedStoreSuccessfully = false
-            errorMessage = error.localizedDescription
-            clearScheduledAutomaticGenerationCheck()
-        }
-    }
-
     func exportStore(to destinationURL: URL) {
         do {
             try store.exportStore(to: destinationURL)
@@ -127,7 +84,113 @@ final class AppModel: ObservableObject {
             errorMessage = error.localizedDescription
         }
     }
+}
 
+// MARK: - Saving
+
+extension AppModel {
+    func save(now: Date = Date()) {
+        do {
+            try applyPersistedCandidate(book, now: now)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Saves a changed copy of the book and shows it once it is on disk.
+    func applyPersistedCandidate(_ candidate: InvoiceBook, now: Date = Date()) throws {
+        guard loadedStoreSuccessfully else {
+            throw AppPersistenceError.storeWasNotLoaded
+        }
+
+        var candidate = candidate
+        candidate.generateAutomaticInvoices(now: now)
+        candidate.refreshInvoiceStatuses(now: now)
+        try store.save(candidate)
+        book = candidate
+        errorMessage = nil
+        scheduleAutomaticGenerationCheck(now: now)
+    }
+}
+
+// MARK: - Automatic invoices
+
+extension AppModel {
+    /// Longest sleep between two checks. A date in a store can be thousands of years away, which
+    /// is more nanoseconds than an integer holds. Waking once a day also notices when someone sets
+    /// the clock.
+    private static let automaticGenerationDelaySecondsMax: TimeInterval = 86_400
+
+    /// Shortest sleep after a failed save. The invoice is still due then, so without a pause the
+    /// app would try again at once, for ever, and show the same alert each time.
+    static let automaticGenerationRetrySeconds: TimeInterval = 3_600
+
+    func runScheduledAutomaticGenerationCheck(now: Date = Date()) {
+        do {
+            try persistAutomaticInvoicesIfNeeded(now: now)
+            scheduleAutomaticGenerationCheck(now: now)
+        } catch {
+            errorMessage = error.localizedDescription
+            scheduleAutomaticGenerationCheck(
+                now: now,
+                delaySecondsMin: Self.automaticGenerationRetrySeconds
+            )
+        }
+    }
+
+    private func persistAutomaticInvoicesIfNeeded(now: Date) throws {
+        guard loadedStoreSuccessfully else { return }
+
+        var candidate = book
+        let generatedInvoices = candidate.generateAutomaticInvoices(now: now)
+        guard !generatedInvoices.isEmpty else { return }
+
+        precondition(candidate.invoices.count > book.invoices.count)
+        candidate.refreshInvoiceStatuses(now: now)
+        try store.save(candidate)
+        book = candidate
+        errorMessage = nil
+    }
+
+    private func scheduleAutomaticGenerationCheck(
+        now: Date = Date(),
+        delaySecondsMin: TimeInterval = 0
+    ) {
+        precondition(delaySecondsMin <= Self.automaticGenerationDelaySecondsMax)
+        clearScheduledAutomaticGenerationCheck()
+        guard loadedStoreSuccessfully else { return }
+        guard let nextGenerationDate = nextAutomaticGenerationDate() else { return }
+
+        let delaySeconds = max(delaySecondsMin, nextGenerationDate.timeIntervalSince(now))
+        let delay = Duration.seconds(min(delaySeconds, Self.automaticGenerationDelaySecondsMax))
+        automaticGenerationCheckScheduledFor = nextGenerationDate
+        automaticGenerationCheckTask = Task { [weak self] in
+            // Sleeping only fails when the task is cancelled, which the next line looks at.
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.runScheduledAutomaticGenerationCheck()
+        }
+    }
+
+    private func clearScheduledAutomaticGenerationCheck() {
+        automaticGenerationCheckTask?.cancel()
+        automaticGenerationCheckTask = nil
+        automaticGenerationCheckScheduledFor = nil
+    }
+
+    private func nextAutomaticGenerationDate() -> Date? {
+        book.invoices
+            .filter(\.autoGeneration.isEnabled)
+            .map(\.autoGeneration.nextGenerationDate)
+            .min()
+    }
+}
+
+// MARK: - Replacing the whole store
+
+/// Several windows can ask for this. The request, the question and the answer stay with the window
+/// (the scene) that asked first.
+extension AppModel {
     func requestStoreReplacement(_ request: StoreReplacementRequest, from sceneID: UUID) {
         guard pendingStoreReplacement == nil else { return }
         pendingStoreReplacement = PendingStoreReplacement(sceneID: sceneID, request: request)
@@ -144,116 +207,49 @@ final class AppModel: ObservableObject {
     }
 
     func confirmStoreReplacement(from sceneID: UUID) {
-        guard let pending = pendingStoreReplacement,
-              pending.sceneID == sceneID else { return }
+        guard let pending = pendingStoreReplacement else { return }
+        guard pending.sceneID == sceneID else { return }
         pendingStoreReplacement = nil
 
+        let message: String
+        var isError = false
         do {
-            let replacement: InvoiceBook
-            let message: String
-            switch pending.request {
-            case .reloadFromDisk:
-                replacement = try store.load()
-                message = "Reloaded the local store from disk."
-            case .sampleData:
-                replacement = .sample()
-                try store.save(replacement)
-                message = "Replaced the local store with sample data."
-            case let .backup(url):
-                replacement = try store.restoreStore(from: url)
-                message = "Restored local store from \(url.path)"
-            }
-            applySuccessfulStoreReplacement(replacement)
-            storeReplacementFeedback = StoreReplacementFeedback(
-                sceneID: sceneID,
-                message: message,
-                isError: false
-            )
+            message = try replaceStore(pending.request)
         } catch {
-            storeReplacementFeedback = StoreReplacementFeedback(
-                sceneID: sceneID,
-                message: error.localizedDescription,
-                isError: true
-            )
+            message = error.localizedDescription
+            isError = true
         }
+        storeReplacementFeedback = StoreReplacementFeedback(
+            sceneID: sceneID,
+            message: message,
+            isError: isError
+        )
+        precondition(pendingStoreReplacement == nil)
     }
 
-    func save(now: Date = Date()) {
-        save(now: now, allowingOverwriteAfterLoadFailure: false)
-    }
-
-    private func save(now: Date = Date(), allowingOverwriteAfterLoadFailure: Bool) {
-        guard loadedStoreSuccessfully || allowingOverwriteAfterLoadFailure else {
-            errorMessage = AppPersistenceError.storeWasNotLoaded.localizedDescription
-            return
+    /// Returns the sentence that tells the person what happened.
+    private func replaceStore(_ request: StoreReplacementRequest) throws -> String {
+        switch request {
+        case .reloadFromDisk:
+            applySuccessfulStoreReplacement(try store.load())
+            return "Reloaded the local store from disk."
+        case .sampleData:
+            let sample = InvoiceBook.sample()
+            try store.save(sample)
+            applySuccessfulStoreReplacement(sample)
+            return "Replaced the local store with sample data."
+        case let .backup(url):
+            applySuccessfulStoreReplacement(try store.restoreStore(from: url))
+            return "Restored local store from \(url.path)"
         }
-
-        do {
-            var candidate = book
-            candidate.generateAutomaticInvoices(now: now)
-            candidate.refreshInvoiceStatuses(now: now)
-            try store.save(candidate)
-            book = candidate
-            loadedStoreSuccessfully = true
-            errorMessage = nil
-            scheduleAutomaticGenerationCheck(now: now)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func runScheduledAutomaticGenerationCheck(now: Date = Date()) {
-        persistAutomaticInvoicesIfNeeded(now: now)
-        scheduleAutomaticGenerationCheck(now: now)
-    }
-
-    private func persistAutomaticInvoicesIfNeeded(now: Date) {
-        guard loadedStoreSuccessfully else { return }
-
-        var candidate = book
-        let generatedInvoices = candidate.generateAutomaticInvoices(now: now)
-        guard !generatedInvoices.isEmpty else { return }
-
-        do {
-            candidate.refreshInvoiceStatuses(now: now)
-            try store.save(candidate)
-            book = candidate
-            errorMessage = nil
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func scheduleAutomaticGenerationCheck(now: Date = Date()) {
-        automaticGenerationCheckTask?.cancel()
-
-        guard loadedStoreSuccessfully, let nextGenerationDate = nextAutomaticGenerationDate() else {
-            automaticGenerationCheckTask = nil
-            automaticGenerationCheckScheduledFor = nil
-            return
-        }
-
-        automaticGenerationCheckScheduledFor = nextGenerationDate
-        let delaySeconds = max(0, nextGenerationDate.timeIntervalSince(now))
-        let delayNanoseconds = UInt64(min(delaySeconds * 1_000_000_000, Double(UInt64.max)))
-
-        automaticGenerationCheckTask = Task { [weak self] in
-            if delayNanoseconds > 0 {
-                try? await Task.sleep(nanoseconds: delayNanoseconds)
-            }
-            guard !Task.isCancelled else { return }
-            self?.runScheduledAutomaticGenerationCheck()
-        }
-    }
-
-    private func clearScheduledAutomaticGenerationCheck() {
-        automaticGenerationCheckTask?.cancel()
-        automaticGenerationCheckTask = nil
-        automaticGenerationCheckScheduledFor = nil
     }
 
     private func applySuccessfulStoreReplacement(_ replacement: InvoiceBook) {
         book = replacement
+        loadedStoreSuccessfully = true
+        errorMessage = nil
+
+        // Everything below refers to entities of the old book.
         invoiceDraft = nil
         clientDraft = nil
         projectDraft = nil
@@ -265,24 +261,14 @@ final class AppModel: ObservableObject {
         pendingNavigation = nil
         dirtyDraftRequiringDecision = nil
         contextualReturnSection = nil
-        clearEditorIssues()
-        clearAllTransientEditorInputIssues()
-        searchText = ""
         draftCommandTargetPendingCancellation = nil
-        pendingStoreReplacement = nil
-        clearScheduledAutomaticGenerationCheck()
+        clearEditorIssues()
+        transientEditorInputIssues.removeAll()
+        searchText = ""
         selectedSection = .dashboard
-        loadedStoreSuccessfully = true
+
         scheduleAutomaticGenerationCheck()
-        errorMessage = nil
         storeReplacementGeneration &+= 1
+        precondition(!hasDirtyDraft)
     }
-
-    private func nextAutomaticGenerationDate() -> Date? {
-        book.invoices
-            .filter { $0.autoGeneration.isEnabled }
-            .map(\.autoGeneration.nextGenerationDate)
-            .min()
-    }
-
 }

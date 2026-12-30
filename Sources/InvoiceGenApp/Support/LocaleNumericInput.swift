@@ -1,60 +1,76 @@
 import Foundation
+import InvoiceCore
 
+/// What the text in a number field means while a person is still typing it.
 enum NumericDraftState<Value: Equatable>: Equatable {
     case empty
+    /// The start of a number, such as "-" or "12.". It is not wrong, so there is no message.
     case partial
     case valid(Value)
     case invalid(String)
 }
 
+/// Reads typed numbers with the decimal separator of the Mac's region.
+///
+/// Grouping separators are refused and not skipped. "12,34" is twelve and a bit in one region and
+/// one thousand two hundred and thirty-four in a parser that drops commas, and an invoice that is
+/// wrong by a factor of a hundred is worse than one that asks again.
 enum LocaleNumericParser {
+    static let decimalFractionDigitsMax = 8
+    static let moneyPrecisionMessage = "Enter no more than two decimal places."
+    static let decimalPrecisionMessage = "Enter no more than eight decimal places."
+
+    private enum ParsedComponents {
+        case empty
+        case partial
+        case number(isNegative: Bool, wholeDigits: String, fractionDigits: String)
+        case invalid
+    }
+
     static func moneyMinorUnits(
-        from rawValue: String,
+        from text: String,
         locale: Locale = .autoupdatingCurrent
     ) -> NumericDraftState<Int64> {
-        switch parsedComponents(from: rawValue, locale: locale) {
+        switch parsedComponents(from: text, locale: locale) {
         case .empty:
             return .empty
         case .partial:
             return .partial
-        case let .invalid(message):
-            return .invalid(message)
-        case let .number(sign, wholeDigits, fractionalDigits):
-            guard fractionalDigits.count <= 2 else {
+        case .invalid:
+            return .invalid(invalidNumberMessage(locale: locale))
+        case let .number(isNegative, wholeDigits, fractionDigits):
+            guard fractionDigits.count <= MinorUnitDigits.fractionDigitsMax else {
                 return .invalid(moneyPrecisionMessage)
             }
-
-            let paddedFraction = fractionalDigits + String(repeating: "0", count: 2 - fractionalDigits.count)
-            guard let magnitude = unsignedInteger(from: wholeDigits + paddedFraction) else {
+            guard let minorUnits = MinorUnitDigits.minorUnits(
+                isNegative: isNegative,
+                wholeDigits: wholeDigits,
+                fractionDigits: fractionDigits
+            ) else {
                 return .invalid(invalidNumberMessage(locale: locale))
             }
-            guard let value = signedInt64(magnitude, negative: sign) else {
-                return .invalid(invalidNumberMessage(locale: locale))
-            }
-            return .valid(value)
+            return .valid(minorUnits)
         }
     }
 
     static func decimal(
-        from rawValue: String,
-        maximumFractionDigits: Int = 8,
+        from text: String,
         locale: Locale = .autoupdatingCurrent
     ) -> NumericDraftState<Double> {
-        switch parsedComponents(from: rawValue, locale: locale) {
+        switch parsedComponents(from: text, locale: locale) {
         case .empty:
             return .empty
         case .partial:
             return .partial
-        case let .invalid(message):
-            return .invalid(message)
-        case let .number(negative, wholeDigits, fractionalDigits):
-            guard maximumFractionDigits >= 0, fractionalDigits.count <= maximumFractionDigits else {
+        case .invalid:
+            return .invalid(invalidNumberMessage(locale: locale))
+        case let .number(isNegative, wholeDigits, fractionDigits):
+            guard fractionDigits.count <= decimalFractionDigitsMax else {
                 return .invalid(decimalPrecisionMessage)
             }
-
-            let normalized = (negative ? "-" : "") + wholeDigits +
-                (fractionalDigits.isEmpty ? "" : "." + fractionalDigits)
-            guard let value = Double(normalized), value.isFinite else {
+            let sign = isNegative ? "-" : ""
+            let fraction = fractionDigits.isEmpty ? "" : "." + fractionDigits
+            guard let value = Double(sign + wholeDigits + fraction), value.isFinite else {
                 return .invalid(invalidNumberMessage(locale: locale))
             }
             return .valid(value)
@@ -62,88 +78,40 @@ enum LocaleNumericParser {
     }
 
     static func invalidNumberMessage(locale: Locale) -> String {
-        let separator = locale.decimalSeparator ?? "."
-        return "Enter a number using \(separator) as the decimal separator and no grouping separators."
+        "Enter a number using \(decimalSeparator(of: locale)) as the decimal separator "
+            + "and no grouping separators."
     }
 
-    static let moneyPrecisionMessage = "Enter no more than two decimal places."
-    static let decimalPrecisionMessage = "Enter no more than eight decimal places."
+    private static func parsedComponents(
+        from text: String,
+        locale: Locale
+    ) -> ParsedComponents {
+        guard !text.isEmpty else { return .empty }
+        let separator = decimalSeparator(of: locale)
+        guard separator.count == 1 else { return .invalid }
 
-    private enum ParsedComponents {
-        case empty
-        case partial
-        case number(negative: Bool, wholeDigits: String, fractionalDigits: String)
-        case invalid(String)
-    }
+        let isNegative = text.hasPrefix("-")
+        let unsigned = isNegative ? String(text.dropFirst()) : text
+        guard !unsigned.isEmpty else { return .partial }
 
-    private static func parsedComponents(from rawValue: String, locale: Locale) -> ParsedComponents {
-        let separator = locale.decimalSeparator ?? "."
-        let invalidMessage = invalidNumberMessage(locale: locale)
-
-        guard !rawValue.isEmpty else { return .empty }
-        guard separator.count == 1 else { return .invalid(invalidMessage) }
-
-        var value = rawValue
-        let isNegative = value.removeFirstIfEqual(to: "-")
-        if value.isEmpty { return .partial }
-
-        let parts = value.components(separatedBy: separator)
-        guard parts.count <= 2 else { return .invalid(invalidMessage) }
-
-        let wholeDigits = parts[0]
-        let fractionalDigits = parts.count == 2 ? parts[1] : ""
-        if wholeDigits.isEmpty && parts.count == 1 {
-            return .invalid(invalidMessage)
+        let parts = unsigned.components(separatedBy: separator)
+        guard parts.count <= 2 else { return .invalid }
+        guard parts.allSatisfy({ $0.allSatisfy(MinorUnitDigits.isDigit) }) else {
+            return .invalid
         }
-        guard wholeDigits.allSatisfy({ Self.isASCIIDigit($0) }),
-              fractionalDigits.allSatisfy({ Self.isASCIIDigit($0) })
-        else {
-            return .invalid(invalidMessage)
-        }
-        if parts.count == 2, fractionalDigits.isEmpty {
+        if parts.count == 2, parts[1].isEmpty {
             return .partial
         }
+
+        precondition(!parts[0].isEmpty || parts.count == 2, "text without a separator has digits")
         return .number(
-            negative: isNegative,
-            wholeDigits: wholeDigits.isEmpty ? "0" : wholeDigits,
-            fractionalDigits: fractionalDigits
+            isNegative: isNegative,
+            wholeDigits: parts[0].isEmpty ? "0" : parts[0],
+            fractionDigits: parts.count == 2 ? parts[1] : ""
         )
     }
 
-    private static func isASCIIDigit(_ character: Character) -> Bool {
-        character.unicodeScalars.count == 1 && character.unicodeScalars.allSatisfy { scalar in
-            scalar.value >= UnicodeScalar("0").value && scalar.value <= UnicodeScalar("9").value
-        }
-    }
-
-    private static func unsignedInteger(from digits: String) -> UInt64? {
-        var value: UInt64 = 0
-        for digit in digits.unicodeScalars {
-            guard let nextDigit = UInt64(String(digit)) else { return nil }
-            let product = value.multipliedReportingOverflow(by: 10)
-            let sum = product.partialValue.addingReportingOverflow(nextDigit)
-            guard !product.overflow, !sum.overflow else { return nil }
-            value = sum.partialValue
-        }
-        return value
-    }
-
-    private static func signedInt64(_ magnitude: UInt64, negative: Bool) -> Int64? {
-        if negative {
-            let minimumMagnitude = UInt64(Int64.max) + 1
-            guard magnitude <= minimumMagnitude else { return nil }
-            return magnitude == minimumMagnitude ? Int64.min : -Int64(magnitude)
-        }
-
-        guard magnitude <= UInt64(Int64.max) else { return nil }
-        return Int64(magnitude)
-    }
-}
-
-private extension String {
-    mutating func removeFirstIfEqual(to value: Character) -> Bool {
-        guard first == value else { return false }
-        removeFirst()
-        return true
+    private static func decimalSeparator(of locale: Locale) -> String {
+        locale.decimalSeparator ?? "."
     }
 }

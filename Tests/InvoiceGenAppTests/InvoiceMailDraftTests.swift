@@ -30,7 +30,8 @@ final class InvoiceMailDraftTests: XCTestCase {
         XCTAssertTrue(draft.body.contains("Hi Avery Patel,"))
         XCTAssertTrue(draft.body.contains("Please find invoice INV-2026-0007 attached."))
         XCTAssertTrue(draft.body.contains("Balance due: USD 500.00"))
-        XCTAssertTrue(draft.body.contains("Due date: \(DateFormatting.short.string(from: dueDate))"))
+        let dueDateText = DateFormatting.short.string(from: dueDate)
+        XCTAssertTrue(draft.body.contains("Due date: \(dueDateText)"))
         XCTAssertTrue(draft.body.contains("Studio Atlas"))
         XCTAssertFalse(draft.isMissingRecipient)
     }

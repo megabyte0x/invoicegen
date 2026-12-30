@@ -91,6 +91,31 @@ final class InvoiceDocumentPaginatorTests: XCTestCase {
         ))))
     }
 
+    /// The heights of the parts add up to the heights that the design was made with.
+    func testMetricsAddUp() {
+        XCTAssertEqual(InvoiceDocumentMetrics.identityRightWidth, 190)
+        XCTAssertEqual(InvoiceDocumentMetrics.billingRightWidth, 200)
+        XCTAssertEqual(InvoiceDocumentMetrics.identityEndingHeight, 61)
+        XCTAssertEqual(InvoiceDocumentMetrics.sectionTitleHeight, 18)
+        XCTAssertEqual(InvoiceDocumentMetrics.totalsHeight, 109)
+        XCTAssertEqual(InvoiceDocumentMetrics.totalsWithPaidHeight, 134)
+        let width = InvoiceDocumentMetrics.itemDescriptionWidth(showsTaxCodeColumn: true)
+        XCTAssertEqual(width, 178)
+        for style in InvoiceDocumentTextStyle.allCases {
+            XCTAssertLessThan(style.lineHeight, InvoiceDocumentMetrics.flowHeight)
+        }
+    }
+
+    func testTextWithoutASpaceIsStillSplitWithoutLoss() {
+        var invoice = AppFixtures.invoiceSent()
+        invoice.notes = String(repeating: "x", count: 20_000)
+        invoice.terms = "\n\n\n"
+        let document = paginate(invoice)
+
+        XCTAssertGreaterThan(document.pages.count, 2)
+        XCTAssertEqual(titledText("Notes", in: document.pages.flatMap(\.blocks)), invoice.notes)
+    }
+
     private func paginate(_ invoice: Invoice) -> InvoiceDocument {
         InvoiceDocumentPaginator.paginate(invoice: invoice, book: AppFixtures.book())
     }

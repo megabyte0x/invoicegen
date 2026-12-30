@@ -1,5 +1,7 @@
 import SwiftUI
 
+/// Draws one laid out page. Every block gets exactly the height that the paginator counted for it,
+/// so the sizes in here come from `InvoiceDocumentMetrics` and nowhere else.
 struct InvoiceDocumentPageView: View {
     var page: InvoiceDocumentPage
 
@@ -35,93 +37,104 @@ struct InvoiceDocumentPageView: View {
     private func blockView(_ block: InvoiceDocumentBlock) -> some View {
         switch block {
         case .identity(let fragment):
-            identity(fragment)
+            InvoiceIdentityView(fragment: fragment)
         case .billing(let fragment):
-            billing(fragment)
+            InvoiceBillingView(fragment: fragment)
         case .lineItemHeader(let showsTaxCodeColumn):
-            lineItemHeader(showsTaxCodeColumn: showsTaxCodeColumn)
+            InvoiceLineItemHeaderView(showsTaxCodeColumn: showsTaxCodeColumn)
         case .lineItem(let fragment):
-            lineItem(fragment)
+            InvoiceLineItemView(fragment: fragment)
         case .titledText(let fragment):
-            titledText(fragment)
+            InvoiceSectionView(
+                title: fragment.showsTitle ? fragment.title : nil,
+                lines: fragment.lines,
+                endingHeight: fragment.endingHeight
+            )
         case .payment(let fragment):
-            payment(fragment)
-        case .totals(let snapshot):
-            totals(snapshot)
+            InvoiceSectionView(
+                title: fragment.showsSectionTitle ? "Payment Acceptance" : nil,
+                lines: fragment.lines,
+                endingHeight: fragment.endingHeight
+            )
+        case .totals(let totals):
+            InvoiceTotalsView(totals: totals)
         case .pageNumber(let current, let total):
-            pageNumber(current: current, total: total)
+            InvoicePageNumberView(current: current, total: total)
         }
     }
+}
 
-    private func identity(_ fragment: InvoiceIdentityFragment) -> some View {
-        let contentHeight = max(
-            fragment.businessLines.measuredHeight,
-            fragment.invoiceLines.measuredHeight
-        )
+private struct InvoiceIdentityView: View {
+    var fragment: InvoiceIdentityFragment
 
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 20) {
-                InvoiceDocumentTextLines(lines: fragment.businessLines)
-                    .frame(
-                        width: InvoiceDocumentMetrics.identityLeftWidth,
-                        alignment: .topLeading
-                    )
-
-                InvoiceDocumentTextLines(lines: fragment.invoiceLines, isTrailing: true)
-                    .frame(
-                        width: InvoiceDocumentMetrics.identityRightWidth,
-                        alignment: .topTrailing
-                    )
-            }
-            .frame(height: contentHeight, alignment: .topLeading)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            InvoiceTwoColumnsView(
+                leftLines: fragment.businessLines,
+                leftWidth: InvoiceDocumentMetrics.identityLeftWidth,
+                rightLines: fragment.invoiceLines,
+                rightWidth: InvoiceDocumentMetrics.identityRightWidth,
+                height: fragment.contentHeight
+            )
 
             if fragment.isLast {
                 Spacer()
-                    .frame(height: 36)
+                    .frame(height: InvoiceDocumentMetrics.identityDividerSpacingBefore)
                 Divider()
                     .overlay(Color(white: 0.85))
                     .frame(height: InvoiceDocumentMetrics.dividerHeight)
                 Spacer()
-                    .frame(height: 24)
+                    .frame(height: InvoiceDocumentMetrics.identityDividerSpacingAfter)
             } else {
                 Spacer()
                     .frame(height: InvoiceDocumentMetrics.fragmentSpacing)
             }
         }
     }
+}
 
-    private func billing(_ fragment: InvoiceBillingFragment) -> some View {
-        let contentHeight = max(
-            fragment.clientLines.measuredHeight,
-            fragment.dateLines.measuredHeight
-        )
+private struct InvoiceBillingView: View {
+    var fragment: InvoiceBillingFragment
 
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 20) {
-                InvoiceDocumentTextLines(lines: fragment.clientLines)
-                    .frame(
-                        width: InvoiceDocumentMetrics.billingLeftWidth,
-                        alignment: .topLeading
-                    )
-
-                InvoiceDocumentTextLines(lines: fragment.dateLines, isTrailing: true)
-                    .frame(
-                        width: InvoiceDocumentMetrics.billingRightWidth,
-                        alignment: .topTrailing
-                    )
-            }
-            .frame(height: contentHeight, alignment: .topLeading)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            InvoiceTwoColumnsView(
+                leftLines: fragment.clientLines,
+                leftWidth: InvoiceDocumentMetrics.billingLeftWidth,
+                rightLines: fragment.dateLines,
+                rightWidth: InvoiceDocumentMetrics.billingRightWidth,
+                height: fragment.contentHeight
+            )
 
             Spacer()
-                .frame(
-                    height: fragment.isLast
-                        ? InvoiceDocumentMetrics.billingEndingHeight
-                        : InvoiceDocumentMetrics.fragmentSpacing
-                )
+                .frame(height: fragment.endingHeight)
         }
     }
+}
 
-    private func lineItemHeader(showsTaxCodeColumn: Bool) -> some View {
+private struct InvoiceTwoColumnsView: View {
+    var leftLines: [InvoiceDocumentTextLine]
+    var leftWidth: CGFloat
+    var rightLines: [InvoiceDocumentTextLine]
+    var rightWidth: CGFloat
+    var height: CGFloat
+
+    var body: some View {
+        HStack(alignment: .top, spacing: InvoiceDocumentMetrics.columnSpacing) {
+            InvoiceDocumentTextLines(lines: leftLines)
+                .frame(width: leftWidth, alignment: .topLeading)
+
+            InvoiceDocumentTextLines(lines: rightLines, isTrailing: true)
+                .frame(width: rightWidth, alignment: .topTrailing)
+        }
+        .frame(height: height, alignment: .topLeading)
+    }
+}
+
+private struct InvoiceLineItemHeaderView: View {
+    var showsTaxCodeColumn: Bool
+
+    var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: InvoiceDocumentMetrics.tableColumnSpacing) {
                 Text("Description")
@@ -142,7 +155,10 @@ struct InvoiceDocumentPageView: View {
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(Color(white: 0.35))
             .padding(.horizontal, InvoiceDocumentMetrics.tableHorizontalPadding)
-            .frame(height: InvoiceDocumentMetrics.lineItemHeaderHeight - InvoiceDocumentMetrics.dividerHeight)
+            .frame(
+                height: InvoiceDocumentMetrics.lineItemHeaderHeight
+                    - InvoiceDocumentMetrics.dividerHeight
+            )
             .background(Color(white: 0.94))
 
             Divider()
@@ -150,17 +166,13 @@ struct InvoiceDocumentPageView: View {
                 .frame(height: InvoiceDocumentMetrics.dividerHeight)
         }
     }
+}
 
-    private func lineItem(_ fragment: InvoiceLineItemFragment) -> some View {
-        let contentHeight = max(
-            max(
-                fragment.descriptionLines.measuredHeight,
-                fragment.taxCodeLines.measuredHeight
-            ),
-            fragment.showsAmounts ? InvoiceDocumentMetrics.amountLineHeight : 0
-        )
+private struct InvoiceLineItemView: View {
+    var fragment: InvoiceLineItemFragment
 
-        return VStack(spacing: 0) {
+    var body: some View {
+        VStack(spacing: 0) {
             HStack(alignment: .top, spacing: InvoiceDocumentMetrics.tableColumnSpacing) {
                 InvoiceDocumentTextLines(lines: fragment.descriptionLines)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -171,29 +183,15 @@ struct InvoiceDocumentPageView: View {
                 }
 
                 if fragment.showsAmounts {
-                    amountText(fragment.quantity)
-                        .frame(width: InvoiceDocumentMetrics.quantityWidth, alignment: .center)
-                    amountText(fragment.unitPrice)
-                        .frame(width: InvoiceDocumentMetrics.unitPriceWidth, alignment: .trailing)
-                    amountText(fragment.tax)
-                        .frame(width: InvoiceDocumentMetrics.taxWidth, alignment: .trailing)
-                    amountText(fragment.total, isStrong: true)
-                        .frame(width: InvoiceDocumentMetrics.totalWidth, alignment: .trailing)
+                    amounts
                 } else {
-                    Color.clear
-                        .frame(width: InvoiceDocumentMetrics.quantityWidth)
-                    Color.clear
-                        .frame(width: InvoiceDocumentMetrics.unitPriceWidth)
-                    Color.clear
-                        .frame(width: InvoiceDocumentMetrics.taxWidth)
-                    Color.clear
-                        .frame(width: InvoiceDocumentMetrics.totalWidth)
+                    amountsPlaceholder
                 }
             }
             .padding(.horizontal, InvoiceDocumentMetrics.tableHorizontalPadding)
             .padding(.vertical, InvoiceDocumentMetrics.lineItemVerticalPadding / 2)
             .frame(
-                height: contentHeight + InvoiceDocumentMetrics.lineItemVerticalPadding,
+                height: fragment.contentHeight + InvoiceDocumentMetrics.lineItemVerticalPadding,
                 alignment: .topLeading
             )
 
@@ -203,6 +201,31 @@ struct InvoiceDocumentPageView: View {
         }
     }
 
+    @ViewBuilder
+    private var amounts: some View {
+        amountText(fragment.quantity)
+            .frame(width: InvoiceDocumentMetrics.quantityWidth, alignment: .center)
+        amountText(fragment.unitPrice)
+            .frame(width: InvoiceDocumentMetrics.unitPriceWidth, alignment: .trailing)
+        amountText(fragment.tax)
+            .frame(width: InvoiceDocumentMetrics.taxWidth, alignment: .trailing)
+        amountText(fragment.total, isStrong: true)
+            .frame(width: InvoiceDocumentMetrics.totalWidth, alignment: .trailing)
+    }
+
+    /// Keeps the columns in place on fragments that show no amounts.
+    @ViewBuilder
+    private var amountsPlaceholder: some View {
+        Color.clear
+            .frame(width: InvoiceDocumentMetrics.quantityWidth)
+        Color.clear
+            .frame(width: InvoiceDocumentMetrics.unitPriceWidth)
+        Color.clear
+            .frame(width: InvoiceDocumentMetrics.taxWidth)
+        Color.clear
+            .frame(width: InvoiceDocumentMetrics.totalWidth)
+    }
+
     private func amountText(_ value: String, isStrong: Bool = false) -> some View {
         Text(value)
             .font(.system(size: 13, weight: isStrong ? .semibold : .regular, design: .monospaced))
@@ -210,86 +233,81 @@ struct InvoiceDocumentPageView: View {
             .invoiceDocumentNumericCell(fullValue: value)
             .frame(height: InvoiceDocumentMetrics.amountLineHeight, alignment: .top)
     }
+}
 
-    private func titledText(_ fragment: InvoiceTitledTextFragment) -> some View {
+/// A title, which only the first fragment has, and lines of text.
+private struct InvoiceSectionView: View {
+    var title: String?
+    var lines: [InvoiceDocumentTextLine]
+    var endingHeight: CGFloat
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if fragment.showsTitle {
-                Text(fragment.title)
+            if let title {
+                Text(title)
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color(white: 0.45))
-                    .frame(height: 14, alignment: .topLeading)
+                    .frame(
+                        height: InvoiceDocumentMetrics.sectionTitleTextHeight,
+                        alignment: .topLeading
+                    )
                 Spacer()
-                    .frame(height: 4)
+                    .frame(height: InvoiceDocumentMetrics.sectionTitleSpacing)
             }
 
-            InvoiceDocumentTextLines(lines: fragment.lines)
+            InvoiceDocumentTextLines(lines: lines)
 
             Spacer()
-                .frame(
-                    height: fragment.isLast
-                        ? InvoiceDocumentMetrics.sectionEndingHeight
-                        : InvoiceDocumentMetrics.fragmentSpacing
-                )
+                .frame(height: endingHeight)
         }
     }
+}
 
-    private func payment(_ fragment: InvoicePaymentFragment) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if fragment.showsSectionTitle {
-                Text("Payment Acceptance")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color(white: 0.45))
-                    .frame(height: 14, alignment: .topLeading)
-                Spacer()
-                    .frame(height: 4)
-            }
+private struct InvoiceTotalsView: View {
+    var totals: InvoiceTotalsSnapshot
 
-            InvoiceDocumentTextLines(lines: fragment.lines)
-
-            Spacer()
-                .frame(
-                    height: fragment.isLast
-                        ? InvoiceDocumentMetrics.paymentEndingHeight
-                        : InvoiceDocumentMetrics.fragmentSpacing
-                )
-        }
-    }
-
-    private func totals(_ snapshot: InvoiceTotalsSnapshot) -> some View {
+    var body: some View {
         HStack(alignment: .top, spacing: 0) {
             Spacer(minLength: 0)
 
             VStack(alignment: .trailing, spacing: 0) {
-                totalRow(label: "Subtotal", value: snapshot.subtotal)
-                Spacer().frame(height: 8)
-                totalRow(label: "Tax", value: snapshot.tax)
+                row(label: "Subtotal", value: totals.subtotal)
+                Spacer().frame(height: InvoiceDocumentMetrics.totalsRowSpacing)
+                row(label: "Tax", value: totals.tax)
 
-                if let amountPaid = snapshot.amountPaid {
-                    Spacer().frame(height: 8)
-                    totalRow(label: "Amount Paid", value: amountPaid)
+                if let amountPaid = totals.amountPaid {
+                    Spacer().frame(height: InvoiceDocumentMetrics.totalsRowSpacing)
+                    row(label: "Amount Paid", value: amountPaid)
                 }
 
-                Spacer().frame(height: 12)
+                Spacer().frame(height: InvoiceDocumentMetrics.totalsDividerSpacingBefore)
                 Divider()
                     .overlay(Color(white: 0.8))
-                    .frame(width: 220, height: 1)
-                Spacer().frame(height: 16)
+                    .frame(
+                        width: InvoiceDocumentMetrics.totalsDividerWidth,
+                        height: InvoiceDocumentMetrics.dividerHeight
+                    )
+                Spacer().frame(height: InvoiceDocumentMetrics.totalsDividerSpacingAfter)
 
-                HStack(spacing: 24) {
-                    Text("Balance Due")
-                        .font(.system(size: 13, weight: .bold))
-                    Text(snapshot.balanceDue)
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
-                        .invoiceDocumentNumericCell(fullValue: snapshot.balanceDue)
-                }
-                .foregroundStyle(Color.black)
-                .frame(height: 20, alignment: .topTrailing)
+                balanceDue
             }
-            .padding(.top, 18)
+            .padding(.top, InvoiceDocumentMetrics.totalsTopPadding)
         }
     }
 
-    private func totalRow(label: String, value: String) -> some View {
+    private var balanceDue: some View {
+        HStack(spacing: 24) {
+            Text("Balance Due")
+                .font(.system(size: 13, weight: .bold))
+            Text(totals.balanceDue)
+                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .invoiceDocumentNumericCell(fullValue: totals.balanceDue)
+        }
+        .foregroundStyle(Color.black)
+        .frame(height: InvoiceDocumentMetrics.balanceDueHeight, alignment: .topTrailing)
+    }
+
+    private func row(label: String, value: String) -> some View {
         HStack(spacing: 24) {
             Text(label)
                 .font(.system(size: 13))
@@ -299,10 +317,15 @@ struct InvoiceDocumentPageView: View {
                 .foregroundStyle(Color.black)
                 .invoiceDocumentNumericCell(fullValue: value)
         }
-        .frame(height: 17, alignment: .topTrailing)
+        .frame(height: InvoiceDocumentMetrics.totalsRowHeight, alignment: .topTrailing)
     }
+}
 
-    private func pageNumber(current: Int, total: Int) -> some View {
+private struct InvoicePageNumberView: View {
+    var current: Int
+    var total: Int
+
+    var body: some View {
         HStack {
             Spacer()
             Text("Page \(current) of \(total)")
@@ -314,31 +337,12 @@ struct InvoiceDocumentPageView: View {
     }
 }
 
-private struct InvoiceDocumentNumericCellModifier: ViewModifier {
-    var fullValue: String
-
-    func body(content: Content) -> some View {
-        content
-            .lineLimit(1)
-            .allowsTightening(true)
-            .minimumScaleFactor(0.5)
-            .truncationMode(.tail)
-            .accessibilityLabel(Text(verbatim: fullValue))
-    }
-}
-
-private extension View {
-    func invoiceDocumentNumericCell(fullValue: String) -> some View {
-        modifier(InvoiceDocumentNumericCellModifier(fullValue: fullValue))
-    }
-}
-
 private struct InvoiceDocumentTextLines: View {
     var lines: [InvoiceDocumentTextLine]
     var isTrailing = false
 
     var body: some View {
-        VStack(alignment: horizontalAlignment, spacing: 0) {
+        VStack(alignment: isTrailing ? .trailing : .leading, spacing: 0) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 if line.spacingBefore > 0 {
                     Spacer()
@@ -358,49 +362,25 @@ private struct InvoiceDocumentTextLines: View {
             }
         }
     }
+}
 
-    private var horizontalAlignment: HorizontalAlignment {
-        isTrailing ? .trailing : .leading
+/// An amount shrinks before it is cut off, and a screen reader gets all of it either way.
+private struct InvoiceDocumentNumericCellModifier: ViewModifier {
+    var fullValue: String
+
+    func body(content: Content) -> some View {
+        content
+            .lineLimit(1)
+            .allowsTightening(true)
+            .minimumScaleFactor(0.5)
+            .truncationMode(.tail)
+            .accessibilityLabel(Text(verbatim: fullValue))
     }
 }
 
-private extension InvoiceDocumentTextStyle {
-    var swiftUIFont: Font {
-        switch self {
-        case .businessName:
-            .system(size: 20, weight: .bold)
-        case .invoiceTitle:
-            .system(size: 28, weight: .black)
-        case .invoiceNumber:
-            .system(size: 13, design: .monospaced)
-        case .label:
-            .system(size: 11, weight: .bold)
-        case .bodyStrong:
-            .system(size: 13, weight: .bold)
-        case .body:
-            .system(size: 13)
-        case .captionStrong:
-            .system(size: 11, weight: .semibold)
-        case .caption:
-            .system(size: 11)
-        case .itemTitle:
-            .system(size: 13, weight: .medium)
-        case .itemDetail:
-            .system(size: 11)
-        case .itemCode:
-            .system(size: 11, design: .monospaced)
-        }
-    }
-
-    var foregroundColor: Color {
-        switch self {
-        case .businessName, .invoiceTitle, .bodyStrong, .itemTitle, .captionStrong:
-            Color.black
-        case .label:
-            Color(white: 0.45)
-        case .invoiceNumber, .body, .caption, .itemDetail, .itemCode:
-            Color(white: 0.35)
-        }
+private extension View {
+    func invoiceDocumentNumericCell(fullValue: String) -> some View {
+        modifier(InvoiceDocumentNumericCellModifier(fullValue: fullValue))
     }
 }
 
@@ -410,11 +390,5 @@ private extension InvoiceDocumentBlock {
             return true
         }
         return false
-    }
-}
-
-private extension Array where Element == InvoiceDocumentTextLine {
-    var measuredHeight: CGFloat {
-        reduce(0) { $0 + $1.measuredHeight }
     }
 }

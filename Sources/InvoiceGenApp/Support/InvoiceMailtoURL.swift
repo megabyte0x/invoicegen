@@ -1,6 +1,7 @@
 import Foundation
 
 enum InvoiceMailtoURL {
+    /// `nil` when the address of the client cannot be part of a link.
     static func url(for draft: InvoiceMailDraft) -> URL? {
         var components = URLComponents()
         components.scheme = "mailto"

@@ -33,6 +33,7 @@ struct InvoiceGenApp: App {
     }
 }
 
+/// The settings window is a scene of its own, so it needs its own alerts and identifier.
 private struct SettingsSceneRoot: View {
     @ObservedObject var model: AppModel
     @State private var sceneID = UUID()
@@ -45,6 +46,8 @@ private struct SettingsSceneRoot: View {
     }
 }
 
+/// Makes the app come to the front with a Dock icon when `swift run` starts it, which starts a
+/// plain program and not an app bundle.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)

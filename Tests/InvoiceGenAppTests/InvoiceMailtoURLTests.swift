@@ -27,8 +27,9 @@ final class InvoiceMailtoURLTests: XCTestCase {
 
         XCTAssertEqual(components?.scheme, "mailto")
         XCTAssertEqual(components?.path, "billing@example.com")
-        XCTAssertEqual(components?.queryItems?.first(where: { $0.name == "subject" })?.value, draft.subject)
-        XCTAssertEqual(components?.queryItems?.first(where: { $0.name == "body" })?.value, draft.body)
+        let queryItems = components?.queryItems
+        XCTAssertEqual(queryItems?.first { $0.name == "subject" }?.value, draft.subject)
+        XCTAssertEqual(queryItems?.first { $0.name == "body" }?.value, draft.body)
     }
 
     func testBuildsMailtoURLWithoutRecipient() throws {

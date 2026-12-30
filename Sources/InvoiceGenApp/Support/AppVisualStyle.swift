@@ -1,35 +1,26 @@
 import SwiftUI
-import AppKit
 
+/// The system colors follow light and dark mode and the accent color of the Mac. The others are
+/// for status, which must look the same everywhere.
 extension Color {
     static let runeyPrimary = Color(nsColor: .labelColor)
-    
     static let runeySecondary = Color(nsColor: .controlBackgroundColor)
-    
-    static let runeyBackground = Color(nsColor: .windowBackgroundColor)
-
     static let runeyPreviewBackground = Color(nsColor: .underPageBackgroundColor)
-    
     static let runeyBorder = Color(nsColor: .separatorColor)
-    
     static let runeyMuted = Color(nsColor: .secondaryLabelColor)
     static let runeyAccent = Color(nsColor: .controlAccentColor)
-    
-    static let runeySuccess = Color(red: 0.49, green: 0.78, blue: 0.28) // HSL 93 64% 52%
-    static let runeyDestructive = Color(
-        red: 0.70,
-        green: 0.14,
-        blue: 0.09
-    )
-    static let runeyWarning = Color(red: 1.0, green: 0.64, blue: 0.39) // HSL 39 100% 64%
-    static let runeyOrange = Color(red: 1.0, green: 0.52, blue: 0.34) // HSL 16 100% 67%
-    static let runeyInfo = Color(red: 0.2, green: 0.65, blue: 0.85) // HSL 200 70% 50%
+
+    static let runeySuccess = Color(red: 0.49, green: 0.78, blue: 0.28)
+    static let runeyDestructive = Color(red: 0.70, green: 0.14, blue: 0.09)
+    static let runeyWarning = Color(red: 1.0, green: 0.64, blue: 0.39)
+    static let runeyOrange = Color(red: 1.0, green: 0.52, blue: 0.34)
+    static let runeyInfo = Color(red: 0.2, green: 0.65, blue: 0.85)
 }
 
 struct RuneyCardModifier: ViewModifier {
     var padding: CGFloat = 16
     var isHovered: Bool = false
-    
+
     func body(content: Content) -> some View {
         content
             .padding(padding)
@@ -37,16 +28,7 @@ struct RuneyCardModifier: ViewModifier {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.runeySecondary.opacity(isHovered ? 1 : 0.84))
             }
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.runeyBorder.opacity(0.55), lineWidth: 1)
-            }
-    }
-}
-
-extension View {
-    func runeyCard(padding: CGFloat = 16, isHovered: Bool = false) -> some View {
-        self.modifier(RuneyCardModifier(padding: padding, isHovered: isHovered))
+            .runeyBorder(cornerRadius: 8, opacity: 0.55)
     }
 }
 
@@ -67,101 +49,20 @@ struct RuneyFieldInputModifier: ViewModifier {
     }
 }
 
-struct RuneyButtonStyle: ButtonStyle {
-    enum Variant {
-        case secondary
-        case prominent
-        case success
-        case destructive
-        case icon
-        case destructiveIcon
+extension View {
+    func runeyCard(padding: CGFloat = 16, isHovered: Bool = false) -> some View {
+        modifier(RuneyCardModifier(padding: padding, isHovered: isHovered))
     }
 
-    var variant: Variant = .secondary
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(labelFont)
-            .foregroundStyle(foregroundStyle)
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-            .frame(minHeight: variant == .icon ? 28 : 30)
-            .background {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(backgroundStyle)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: variant == .prominent ? 0 : 1)
-            }
-            .opacity(configuration.isPressed ? 0.72 : 1.0)
+    func runeyFieldInput(width: CGFloat? = nil) -> some View {
+        modifier(RuneyFieldInputModifier(width: width))
     }
 
-    private var labelFont: Font {
-        switch variant {
-        case .icon, .destructiveIcon:
-            return .body
-        default:
-            return .body.weight(.medium)
-        }
-    }
-
-    private var horizontalPadding: CGFloat {
-        switch variant {
-        case .icon, .destructiveIcon:
-            return 6
-        default:
-            return 12
-        }
-    }
-
-    private var verticalPadding: CGFloat {
-        switch variant {
-        case .icon, .destructiveIcon:
-            return 5
-        default:
-            return 7
-        }
-    }
-
-    private var foregroundStyle: Color {
-        switch variant {
-        case .prominent, .success, .destructive:
-            return .white
-        case .destructiveIcon:
-            return .runeyDestructive
-        case .secondary, .icon:
-            return .runeyPrimary
-        }
-    }
-
-    private var backgroundStyle: Color {
-        switch variant {
-        case .prominent:
-            return .runeyAccent
-        case .success:
-            return .runeyAccent
-        case .destructive:
-            return .runeyDestructive
-        case .destructiveIcon:
-            return .runeyDestructive.opacity(0.10)
-        case .secondary, .icon:
-            return Color(nsColor: .controlBackgroundColor)
-        }
-    }
-
-    private var borderColor: Color {
-        switch variant {
-        case .prominent:
-            return .runeyAccent.opacity(0.75)
-        case .success:
-            return .runeySuccess.opacity(0.75)
-        case .destructive:
-            return .runeyDestructive.opacity(0.75)
-        case .destructiveIcon:
-            return .runeyDestructive.opacity(0.18)
-        case .secondary, .icon:
-            return .runeyBorder.opacity(0.75)
+    /// The hairline around cards, rows and boxes.
+    func runeyBorder(cornerRadius: CGFloat, opacity: Double) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(Color.runeyBorder.opacity(opacity), lineWidth: 1)
         }
     }
 }
@@ -176,54 +77,11 @@ struct RuneyFormLabel: View {
     }
 }
 
-extension View {
-    func runeyFieldInput(width: CGFloat? = nil) -> some View {
-        modifier(RuneyFieldInputModifier(width: width))
-    }
-}
-
-struct InvoiceGenLogoMark: View {
-    var size: CGFloat = 34
-
-    var body: some View {
-        Group {
-            if let logo = Self.logoImage {
-                Image(nsImage: logo)
-                    .resizable()
-                    .interpolation(.high)
-            } else {
-                Image(systemName: "doc.text.fill")
-                    .font(.system(size: size * 0.54, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: size, height: size)
-                    .background(
-                        RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                            .fill(Color.runeyPrimary)
-                    )
-            }
-        }
-        .frame(width: size, height: size)
-        .shadow(color: Color.black.opacity(0.12), radius: 5, x: 0, y: 2)
-        .accessibilityHidden(true)
-    }
-
-    private static let logoImage: NSImage? = {
-        guard let url = Bundle.main.url(forResource: "invoicegen-logo", withExtension: "png") else {
-            return nil
-        }
-
-        return NSImage(contentsOf: url)
-    }()
-}
-
 struct TahoeHeaderBackground: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(Color.runeySecondary.opacity(0.88))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.runeyBorder.opacity(0.55), lineWidth: 1)
-            }
+            .runeyBorder(cornerRadius: 8, opacity: 0.55)
     }
 }
 
@@ -238,40 +96,6 @@ struct LocalBadge: View {
             .overlay {
                 Capsule()
                     .strokeBorder(Color.runeyBorder.opacity(0.55), lineWidth: 1)
-            }
-    }
-}
-
-struct RuneyMultilineEditor: View {
-    @Binding var text: String
-    var minHeight: CGFloat = 72
-    var accessibilityLabel: String
-
-    var body: some View {
-        TextEditor(text: $text)
-            .accessibilityLabel(accessibilityLabel)
-            .font(.body)
-            .scrollContentBackground(.hidden)
-            .frame(minHeight: minHeight)
-            .padding(4)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(Color.runeyBorder.opacity(0.75), lineWidth: 1)
-            }
-            .onKeyPress { press in
-                guard press.key == .tab else {
-                    return .ignored
-                }
-                if press.modifiers.contains(.option) {
-                    return .ignored
-                }
-                if press.modifiers.contains(.shift) {
-                    NSApp.keyWindow?.selectPreviousKeyView(nil)
-                } else {
-                    NSApp.keyWindow?.selectNextKeyView(nil)
-                }
-                return .handled
             }
     }
 }

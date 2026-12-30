@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// How a list and the editor of its selected entity share the window.
 enum MasterDetailPresentation: Equatable {
     case list
     case detail
@@ -12,13 +13,15 @@ enum InvoiceEditorPresentation: Equatable, Hashable {
     case sideBySide
 }
 
+/// From which width on things stand next to each other. Below, one of them has the window alone,
+/// because two that are both too narrow are worse than one.
 enum WorkspaceLayoutPolicy {
-    static let masterDetailSplitWidth: CGFloat = 1_400
-    static let editorSideBySideWidth: CGFloat = 1_120
-    static let compactFormWidth: CGFloat = 700
+    static let masterDetailSplitWidthMin: CGFloat = 1_400
+    static let editorSideBySideWidthMin: CGFloat = 1_120
+    static let fieldRowHorizontalWidthMin: CGFloat = 700
 
     static func masterDetail(width: CGFloat, hasDetail: Bool) -> MasterDetailPresentation {
-        if width >= masterDetailSplitWidth { return .split }
+        if width >= masterDetailSplitWidthMin { return .split }
         return hasDetail ? .detail : .list
     }
 
@@ -26,11 +29,12 @@ enum WorkspaceLayoutPolicy {
         width: CGFloat,
         requested: InvoiceEditorPresentation
     ) -> InvoiceEditorPresentation {
-        if width >= editorSideBySideWidth { return .sideBySide }
+        if width >= editorSideBySideWidthMin { return .sideBySide }
         return requested == .preview ? .preview : .edit
     }
 }
 
+/// A list and its detail, side by side in a wide window and one at a time in a narrow one.
 struct AdaptiveMasterDetailView<ListContent: View, DetailContent: View>: View {
     var hasDetail: Bool
     var back: () -> Void
@@ -102,6 +106,7 @@ struct AdaptiveMasterDetailView<ListContent: View, DetailContent: View>: View {
     }
 }
 
+/// Fields in one row where they fit, and below each other where they do not.
 struct AdaptiveFieldRow<Content: View>: View {
     var availableWidth: CGFloat
     var spacing: CGFloat
@@ -119,13 +124,8 @@ struct AdaptiveFieldRow<Content: View>: View {
     }
 
     var body: some View {
-        let safeWidth = max(0, availableWidth)
-        let axis: Axis = safeWidth < WorkspaceLayoutPolicy.compactFormWidth
-            ? .vertical
-            : .horizontal
-
         Group {
-            if axis == .vertical {
+            if availableWidth < WorkspaceLayoutPolicy.fieldRowHorizontalWidthMin {
                 VStack(alignment: .leading, spacing: spacing) {
                     content
                 }
