@@ -64,6 +64,96 @@ jobs:
           path: dist/render
           if-no-files-found: error
 
+      # Only for the port to TigerStyle: draws the same screens with the code from before it, on
+      # the same machine, and prints every difference.
+      - name: Compare with the app before the port
+        env:
+          BEFORE_COMMIT: 6a42dea
+        run: |
+          set -euo pipefail
+          before="$RUNNER_TEMP/before"
+          mkdir -p "$before/Tests/InvoiceCoreTests" "$before/Tests/InvoiceGenAppTests"
+          git fetch --quiet --unshallow origin
+          git archive "$BEFORE_COMMIT" Sources Package.swift | tar -x -C "$before"
+          cp Tests/InvoiceCoreTests/CoreFixtures.swift "$before/Tests/InvoiceCoreTests/"
+          for name in AppFixtures InvoiceDocumentDescription RenderProofTests; do
+            cp "Tests/InvoiceGenAppTests/$name.swift" "$before/Tests/InvoiceGenAppTests/"
+          done
+          INVOICEGEN_RENDER_DIRECTORY="$GITHUB_WORKSPACE/dist/render-before" \
+            swift test --package-path "$before" --filter RenderProofTests
+
+          for file in dist/render-before/*.txt; do
+            name="$(basename "$file")"
+            if diff "$file" "dist/render/$name"; then echo "same text: $name"; fi
+          done
+          cat > "$RUNNER_TEMP/compare.swift" <<'SWIFT'
+          import AppKit
+          import PDFKit
+
+          func bitmaps(_ url: URL) -> [NSBitmapImageRep] {
+              if url.pathExtension == "png" {
+                  return [NSBitmapImageRep(data: try! Data(contentsOf: url))!]
+              }
+              let document = PDFDocument(url: url)!
+              return (0..<document.pageCount).map { index in
+                  let size = NSSize(width: 1224, height: 1584)
+                  let image = document.page(at: index)!.thumbnail(of: size, for: .mediaBox)
+                  return NSBitmapImageRep(data: image.tiffRepresentation!)!
+              }
+          }
+
+          func report(_ name: String, _ before: NSBitmapImageRep, _ after: NSBitmapImageRep) {
+              let width = before.pixelsWide, height = before.pixelsHigh
+              guard after.pixelsWide == width, after.pixelsHigh == height else {
+                  print("DIFFERENT SIZE \(name)")
+                  return
+              }
+              let samples = before.samplesPerPixel
+              var count = 0, deltaMax = 0
+              var left = width, right = -1, top = height, bottom = -1
+              for y in 0..<height {
+                  let rowBefore = before.bitmapData! + y * before.bytesPerRow
+                  let rowAfter = after.bitmapData! + y * after.bytesPerRow
+                  for x in 0..<width {
+                      var delta = 0
+                      for sample in 0..<samples {
+                          let index = x * samples + sample
+                          delta = max(delta, abs(Int(rowBefore[index]) - Int(rowAfter[index])))
+                      }
+                      if delta > 0 {
+                          count += 1
+                          deltaMax = max(deltaMax, delta)
+                          left = min(left, x); right = max(right, x)
+                          top = min(top, y); bottom = max(bottom, y)
+                      }
+                  }
+              }
+              let place = count == 0 ? "" : " in x \(left)...\(right), y \(top)...\(bottom)"
+              print("\(count) of \(width * height) pixels differ, by at most \(deltaMax): \(name)\(place)")
+          }
+
+          let before = URL(fileURLWithPath: CommandLine.arguments[1])
+          let after = URL(fileURLWithPath: CommandLine.arguments[2])
+          for name in try FileManager.default.contentsOfDirectory(atPath: before.path).sorted() {
+              guard name.hasSuffix(".png") || name.hasSuffix(".pdf") else { continue }
+              let pagesBefore = bitmaps(before.appendingPathComponent(name))
+              let pagesAfter = bitmaps(after.appendingPathComponent(name))
+              if pagesBefore.count != pagesAfter.count { print("DIFFERENT PAGE COUNT \(name)") }
+              for (index, pair) in zip(pagesBefore, pagesAfter).enumerated() {
+                  report("\(name) page \(index + 1)", pair.0, pair.1)
+              }
+          }
+          SWIFT
+          swift "$RUNNER_TEMP/compare.swift" dist/render-before dist/render
+
+      - name: Upload pictures from before the port
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-app-renders-before
+          path: dist/render-before
+          if-no-files-found: warn
+
       # Without signing variables this makes an ad-hoc signed disk image. It cannot be handed out,
       # but it shows before a tag is pushed that a release can be packaged.
       - name: Package
