@@ -18,6 +18,7 @@ import {
     packageScope,
     platforms,
     readCargoVersion,
+    readReleaseVersion,
     readVersions,
     wrapperDirectoryName,
 } from './release_metadata.mjs';
@@ -65,6 +66,10 @@ function verifyVersionsAgree(version) {
 
 /** A tag that does not match would publish this version's code under another version's name. */
 function verifyTag(version) {
+    const versionReleased = readReleaseVersion();
+    if (versionReleased !== version) {
+        throw new Error(`the release is ${versionReleased}, but the repository has ${version}`);
+    }
     if (process.env.GITHUB_REF_TYPE !== 'tag') return;
     const tag = process.env.GITHUB_REF_NAME;
     if (tag !== `v${version}`) {
@@ -174,7 +179,7 @@ function verifyPublishWorkflow() {
     const workflow = readText(path);
     for (const [text, reason] of [
         ['id-token: write', 'npm trusted publishing needs an identity token'],
-        ['actions/setup-node@v6', 'npm trusted publishing needs a recent npm'],
+        ['actions/setup-node@v7', 'npm trusted publishing needs a recent npm'],
         ['node-version: "24"', 'npm trusted publishing needs Node 24'],
         ['NPM_CONFIG_PROVENANCE', 'packages are published with provenance'],
         ['HOMEBREW_TAP_TOKEN', 'the workflow updates the Homebrew tap'],

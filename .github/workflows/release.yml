@@ -21,15 +21,17 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Derive release version
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
         shell: bash
         run: |
           set -euo pipefail
 
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            version="${{ inputs.version }}"
+            version="$VERSION_INPUT"
             version="${version#v}"
           else
             version="${GITHUB_REF_NAME#v}"
@@ -45,6 +47,11 @@ jobs:
           fi
           echo "INVOICEGEN_VERSION=$version" >> "$GITHUB_ENV"
           echo "INVOICEGEN_RELEASE_TAG=v$version" >> "$GITHUB_ENV"
+
+      # A person who starts this by hand picks the branch or tag and types the version. This stops
+      # the code of one version from being released under the name of another.
+      - name: Check version and packaging metadata
+        run: node script/verify_cli_packaging.mjs
 
       - name: Prepare Apple signing credentials
         env:
@@ -130,20 +137,6 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
-          asset="dist/release/InvoiceGen-${INVOICEGEN_VERSION}.dmg"
-          notes="Native macOS build of InvoiceGen ${INVOICEGEN_VERSION}."
-
-          if [[ ! -f "$asset" ]]; then
-            echo "Missing release artifact: $asset" >&2
-            exit 1
-          fi
-
-          if gh release view "$INVOICEGEN_RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$INVOICEGEN_RELEASE_TAG" "$asset" --clobber
-          else
-            gh release create "$INVOICEGEN_RELEASE_TAG" "$asset" \
-              --title "InvoiceGen ${INVOICEGEN_VERSION}" \
-              --notes "$notes"
-          fi
+          node script/publish_release_assets.mjs "$INVOICEGEN_RELEASE_TAG" \
+            "dist/release/InvoiceGen-${INVOICEGEN_VERSION}.dmg"
