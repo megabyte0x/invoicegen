@@ -146,10 +146,38 @@ jobs:
           SWIFT
           swift "$RUNNER_TEMP/compare.swift" dist/render-before dist/render
 
-          echo "Strict concurrency warnings:"
-          swift build --scratch-path "$RUNNER_TEMP/strict" -Xswiftc -strict-concurrency=complete \
-            2>&1 | grep "warning:" | sort -u | tee "$RUNNER_TEMP/strict.txt" | cut -c1-300 || true
-          wc -l < "$RUNNER_TEMP/strict.txt"
+          cat > "$RUNNER_TEMP/read.swift" <<'SWIFT'
+          import AppKit
+          import Vision
+
+          // Says what is on the pictures, so that "no difference" cannot mean "nothing drawn".
+          let directory = URL(fileURLWithPath: CommandLine.arguments[1])
+          for name in try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted() {
+              guard name.hasSuffix(".png") else { continue }
+              let data = try Data(contentsOf: directory.appendingPathComponent(name))
+              let picture = NSBitmapImageRep(data: data)!
+              let context = CGContext(
+                  data: nil, width: picture.pixelsWide, height: picture.pixelsHigh,
+                  bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )!
+              let frame = CGRect(x: 0, y: 0, width: picture.pixelsWide, height: picture.pixelsHigh)
+              context.setFillColor(CGColor(gray: 1, alpha: 1))
+              context.fill(frame)
+              context.draw(picture.cgImage!, in: frame)
+              let request = VNRecognizeTextRequest()
+              try VNImageRequestHandler(cgImage: context.makeImage()!).perform([request])
+              let texts = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+              print("TEXT \(name): \(texts.joined(separator: " | "))")
+          }
+          SWIFT
+          swift "$RUNNER_TEMP/read.swift" dist/render
+
+          echo "Control: two screens that are not the same"
+          mkdir -p "$RUNNER_TEMP/one" "$RUNNER_TEMP/two"
+          cp dist/render/clients-narrow.png "$RUNNER_TEMP/one/control.png"
+          cp dist/render/projects-narrow.png "$RUNNER_TEMP/two/control.png"
+          swift "$RUNNER_TEMP/compare.swift" "$RUNNER_TEMP/one" "$RUNNER_TEMP/two"
 
       - name: Upload pictures from before the port
         if: always()
