@@ -11,29 +11,29 @@ import { useLatestRelease } from './hooks/useLatestRelease';
 import { useTheme } from './hooks/useTheme';
 
 interface HomepageProps {
-  readonly release: ReleaseInfo;
-  readonly onToggleTheme: () => void;
+    readonly release: ReleaseInfo;
+    readonly onToggleTheme: () => void;
 }
 
 export function Homepage({ release, onToggleTheme }: HomepageProps): ReactElement {
-  return (
-    <>
-      <Header onToggleTheme={onToggleTheme} downloadUrl={release.downloadUrl} />
-      <main id="top">
-        <Hero release={release} />
-        <Overview />
-        <DefinitionSection />
-        <FeatureFlow />
-        <FAQ />
-        <ResourcesSection />
-      </main>
-      <Footer />
-    </>
-  );
+    return (
+        <>
+            <Header onToggleTheme={onToggleTheme} downloadURL={release.downloadURL} />
+            <main id="top">
+                <Hero release={release} />
+                <Overview />
+                <DefinitionSection />
+                <FeatureFlow />
+                <FAQ />
+                <ResourcesSection />
+            </main>
+            <Footer />
+        </>
+    );
 }
 
 export function App(): ReactElement {
-  const { toggleTheme } = useTheme();
-  const release = useLatestRelease();
-  return <Homepage release={release} onToggleTheme={toggleTheme} />;
+    const { toggleTheme } = useTheme();
+    const release = useLatestRelease();
+    return <Homepage release={release} onToggleTheme={toggleTheme} />;
 }

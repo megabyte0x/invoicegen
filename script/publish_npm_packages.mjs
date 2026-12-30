@@ -1,54 +1,59 @@
 #!/usr/bin/env node
-import fs from "node:fs";
-import path from "node:path";
-import { spawnSync } from "node:child_process";
+/**
+ * Publishes the packages in dist/npm. Running it again after a failure is safe, because a version
+ * that npm already has is skipped.
+ *
+ * NPM_PUBLISH_DRY_RUN=1 has npm check and pack each package without publishing it.
+ */
 
-const root = path.resolve(new URL("..", import.meta.url).pathname);
-const dryRun = process.env.NPM_PUBLISH_DRY_RUN === "1";
-const packageDirs = [
-  "dist/npm/invoicegen-darwin-arm64",
-  "dist/npm/invoicegen-darwin-x64",
-  "dist/npm/invoicegen-linux-arm64",
-  "dist/npm/invoicegen-linux-x64",
-  "dist/npm/invoicegen",
-];
+import { join } from 'node:path';
+import { isVersion, packageDirectoryNames, packageScope } from './release_metadata.mjs';
+import {
+    TIMEOUT_BUILD_MS,
+    TIMEOUT_QUERY_MS,
+    assert,
+    queryCommand,
+    readJSON,
+    repositoryDirectory,
+    runCommand,
+    runMain,
+} from './shared.mjs';
 
-for (const packageDir of packageDirs) {
-  const absolutePackageDir = path.join(root, packageDir);
-  const manifestPath = path.join(absolutePackageDir, "package.json");
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+await runMain(main);
 
-  if (!dryRun && packageVersionExists(manifest.name, manifest.version)) {
-    console.log(`Skipping ${manifest.name}@${manifest.version}; already published.`);
-    continue;
-  }
+function main() {
+    const isDryRun = process.env.NPM_PUBLISH_DRY_RUN === '1';
+    // The wrapper is last. If it came first, an install in between would find no binary.
+    for (const directoryName of packageDirectoryNames()) {
+        const packageDirectory = join(repositoryDirectory, 'dist', 'npm', directoryName);
+        const { name, version } = readJSON(join(packageDirectory, 'package.json'));
+        assert(name === `${packageScope}/${directoryName}`, `unexpected package name: ${name}`);
+        assert(isVersion(version), `${name} must have a version such as 1.2.3`);
 
-  const args = ["publish", absolutePackageDir, "--access", "public"];
-  if (dryRun) {
-    args.push("--dry-run");
-  }
-  run("npm", args);
+        if (!isDryRun && isPublished(name, version)) {
+            console.log(`Skipping ${name}@${version}; already published.`);
+        } else {
+            publish(packageDirectory, isDryRun);
+        }
+    }
 }
 
-function packageVersionExists(name, version) {
-  console.log(`Checking npm view ${name}@${version}`);
-  const result = spawnSync("npm", ["view", `${name}@${version}`, "version"], {
-    cwd: root,
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  return result.status === 0 && result.stdout.trim() === version;
+function publish(packageDirectory, isDryRun) {
+    const npmArguments = ['publish', packageDirectory, '--access', 'public'];
+    if (isDryRun) npmArguments.push('--dry-run');
+    runCommand('npm', npmArguments, { timeoutMs: TIMEOUT_BUILD_MS });
 }
 
-function run(command, args) {
-  const result = spawnSync(command, args, {
-    cwd: root,
-    stdio: "inherit",
-    shell: process.platform === "win32",
-    windowsHide: true,
-  });
-  if (result.status !== 0) {
-    const code = result.status ?? result.signal ?? "unknown";
-    throw new Error(`${command} ${args.join(" ")} failed with ${code}`);
-  }
+/**
+ * Only the answer "not found" means that a version is free. Any other failure, such as a registry
+ * that cannot be reached, stops the script, because it says nothing about the version.
+ */
+function isPublished(name, version) {
+    console.log(`Checking npm view ${name}@${version}`);
+    const result = queryCommand('npm', ['view', `${name}@${version}`, 'version'], {
+        timeoutMs: TIMEOUT_QUERY_MS,
+    });
+    if (result.status === 0) return result.stdout.trim() === version;
+    if (/\bE404\b/.test(result.stderr)) return false;
+    throw new Error(`npm view ${name}@${version} failed: ${result.stderr.trim()}`);
 }
