@@ -20,6 +20,10 @@ path = "src/main.rs"
 name = "rust_cli_contract"
 path = "RustTests/rust_cli_contract.rs"
 
+[[test]]
+name = "tidy"
+path = "RustTests/tidy.rs"
+
 [dependencies]
 clap = { version = "4.6.1", features = ["derive"] }
 clap_complete = "4.6.5"
