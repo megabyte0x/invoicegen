@@ -41,32 +41,49 @@ function verifyAsset(path) {
     if (status.size === 0) throw new Error(`the file to publish at ${path} is empty`);
 }
 
-/** The other workflow can create the release after the first look, so a failure is looked into. */
+/**
+ * Creates the release, or gives it our notes when someone has made it on GitHub without any. Notes
+ * that a person wrote stay.
+ */
 function ensureRelease(tag) {
-    if (releaseExists(tag)) return;
-    const version = tag.slice(1);
-    const notes = queryCommand(process.execPath, ['script/release_notes.mjs', version], {
-        timeoutMs: TIMEOUT_QUERY_MS,
-    });
-    if (notes.status !== 0) throw new Error(`no release notes: ${notes.stderr.trim()}`);
-    assert(notes.stdout.trim().length > 0, 'the release notes must not be empty');
+    const notesNow = readReleaseNotes(tag);
+    if (notesNow === null) {
+        createRelease(tag);
+    } else if (notesNow.trim().length === 0) {
+        runCommand('gh', ['release', 'edit', tag, ...titleAndNotes(tag)], {
+            timeoutMs: TIMEOUT_QUERY_MS,
+        });
+    }
+}
 
-    const created = queryCommand(
-        'gh',
-        // --verify-tag, because without it a mistyped tag would be created from the main branch.
-        ['release', 'create', tag, '--verify-tag']
-            .concat(['--title', `InvoiceGen ${version}`])
-            .concat(['--notes', notes.stdout.trim()]),
-        { timeoutMs: TIMEOUT_QUERY_MS },
-    );
-    if (created.status !== 0 && !releaseExists(tag)) {
+/** The other workflow can create the release after the first look, so a failure is looked into. */
+function createRelease(tag) {
+    // --verify-tag, because without it a mistyped tag would be created from the main branch.
+    const createArguments = ['release', 'create', tag, '--verify-tag', ...titleAndNotes(tag)];
+    const created = queryCommand('gh', createArguments, { timeoutMs: TIMEOUT_QUERY_MS });
+    if (created.status !== 0 && readReleaseNotes(tag) === null) {
         throw new Error(`could not create the release ${tag}: ${created.stderr.trim()}`);
     }
 }
 
-function releaseExists(tag) {
-    const { status } = queryCommand('gh', ['release', 'view', tag], {
-        timeoutMs: TIMEOUT_QUERY_MS,
-    });
-    return status === 0;
+function titleAndNotes(tag) {
+    const version = tag.slice(1);
+    const { status, stdout, stderr } = queryCommand(
+        process.execPath,
+        ['script/release_notes.mjs', version],
+        { timeoutMs: TIMEOUT_QUERY_MS },
+    );
+    if (status !== 0) throw new Error(`no release notes: ${stderr.trim()}`);
+    assert(stdout.trim().length > 0, 'the release notes must not be empty');
+    return ['--title', `InvoiceGen ${version}`, '--notes', stdout.trim()];
+}
+
+/** Gives null when there is no release. */
+function readReleaseNotes(tag) {
+    const { status, stdout } = queryCommand(
+        'gh',
+        ['release', 'view', tag, '--json', 'body', '--jq', '.body'],
+        { timeoutMs: TIMEOUT_QUERY_MS },
+    );
+    return status === 0 ? stdout : null;
 }

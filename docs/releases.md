@@ -19,8 +19,10 @@ reaches `main` last.
 4. Start the workflow "CLI, npm, and Homebrew Release" on that branch with the dry
    run ticked. It builds and packs everything and publishes nothing.
 5. Tag the last commit of the branch and push the tag:
-   `git tag -a v1.2.3 -m "InvoiceGen 1.2.3"`, then `git push origin v1.2.3`. A
-   version on npm cannot be replaced or used again.
+   `git tag -a v1.2.3 -m "InvoiceGen 1.2.3"`, then `git push origin v1.2.3`. Or
+   draft a release on GitHub with the new tag `v1.2.3` and that branch as its
+   target, leave the notes empty, and publish it. The workflows fill in the notes
+   and the files. A version on npm cannot be replaced or used again.
 6. When both workflows have finished, merge the branch with a merge commit, so
    that the tagged commit is part of `main`.
 
