@@ -73,11 +73,14 @@ Restoring replaces the active store. See the
 | Component | Run from the repo root | Verify |
 | --- | --- | --- |
 | macOS app (Swift, macOS only) | `./script/build_and_run.sh` | `swift test` |
-| Rust CLI | `cargo run -- --help` | `cargo fmt --check` and `cargo test --locked` |
+| Rust CLI | `cargo run -- --help` | `cargo fmt --check`, `cargo clippy --all-targets`, then `cargo test --locked` |
 | Website (Node.js 22.13+, pnpm) | `pnpm install --frozen-lockfile`, then `pnpm dev` | `pnpm typecheck`, `pnpm build:site`, then `pnpm test:site-seo` |
 
 The website builds to `dist/site`. To refresh the product preview, replace
 `site/source-assets/invoicegen-preview.png` and run `pnpm generate:site-preview`.
+
+The code follows [TigerStyle](https://tigerstyle.dev). [How it applies
+here](docs/TIGER_STYLE.md) lists each rule and the ones that are left out.
 
 See the [release guide](docs/releases.md) for DMG packaging, signing, and CLI
 publishing. The project is licensed under [Apache 2.0](LICENSE).

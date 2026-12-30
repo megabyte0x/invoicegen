@@ -63,11 +63,17 @@ repository. It runs with the other tests, so a violation fails the build.
   standard libraries do, and one file with two conventions is harder to read than either.
 - **`InvoiceBook`-style files are not renamed.** Swift files keep the name of the type they hold,
   which is what Xcode and Swift programmers expect.
-- **Two assertions per function on average.** Code that decides something, such as parsing,
-  arithmetic, rendering and storage, is held to this. A view body or a one-line accessor has nothing
-  to assert, so the average over the whole repository is lower.
-- **Tools in one language.** The two scripts that drive Apple's signing tools stay in Bash, because
-  they are lists of command line calls. The others are JavaScript.
+- **Two assertions per function on average.** We are well below it: about one assertion for every
+  three functions, in the command line tool and in `InvoiceCore` alike. Most functions here either
+  check data from outside, which has to end in an error message, or have nothing left to assert
+  because the type already says it. The assertions are where a wrong value could reach a file or a
+  person: before a save, around arithmetic with money, and in the PDF.
+- **Tools in one language.** The three scripts that build and sign the Mac app stay in Bash, because
+  they are lists of command line calls, and one draws the picture behind the disk image in Swift.
+  The others are JavaScript.
+- **Fuzzing in the test run.** The port was compared with version 0.2.1 by giving both the same
+  random commands, about 69,000 of them. That comparison needs the old program, so it is not part of
+  the tests that stay.
 - **Named-argument structs in place of positional arguments.** Swift has argument labels, so it
   needs none. Rust uses an options struct when two arguments of the same type could be swapped.
 - **Not reacting directly to events.** SwiftUI and React call our code when something happens. The

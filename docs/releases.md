@@ -1,8 +1,32 @@
 # InvoiceGen release guide
 
 Run local commands from the repository root. Pushing a version tag such as
-`v0.2.1` triggers both GitHub Actions release workflows. Keep the tag, Cargo
-version, root `package.json` version, and npm package versions in sync.
+`v0.2.1` triggers both GitHub Actions release workflows.
+
+## Steps of a release
+
+Merging to `main` publishes the website, and the website links to the DMG of the
+version in the repository. So the files are published first and the new version
+reaches `main` last.
+
+1. Merge the changes themselves, with the version still the released one.
+2. On a branch, run `pnpm set:version 1.2.3`. It writes the version in all nine
+   files that hold it.
+3. In `CHANGELOG.md`, write what changed for the people who use InvoiceGen, under
+   a heading such as `## 1.2.3 - 2026-01-31`. It becomes the text of the GitHub
+   release. `pnpm release:notes 1.2.3` shows it. Update
+   `site/public/changelog.html` too.
+4. Start the workflow "CLI, npm, and Homebrew Release" on that branch with the dry
+   run ticked. It builds and packs everything and publishes nothing.
+5. Tag the last commit of the branch and push the tag:
+   `git tag -a v1.2.3 -m "InvoiceGen 1.2.3"`, then `git push origin v1.2.3`. A
+   version on npm cannot be replaced or used again.
+6. When both workflows have finished, merge the branch with a merge commit, so
+   that the tagged commit is part of `main`.
+
+If one workflow fails after another has published, run the failed jobs again.
+Every step can be repeated: files on the GitHub release are replaced, and npm
+versions that exist are skipped.
 
 ## macOS app
 
@@ -40,7 +64,8 @@ and uploads the DMG. It requires these GitHub Actions secrets:
 | `APP_STORE_CONNECT_API_PRIVATE_KEY` | Contents of the private `.p8` key |
 
 To replace a DMG on an existing release, manually run the workflow with its
-version (for example, `0.2.1`).
+version (for example, `0.2.1`), and pick the tag of that version as the branch.
+The workflow stops when the two do not agree.
 
 ## Rust CLI
 
