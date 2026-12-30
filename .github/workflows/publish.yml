@@ -23,16 +23,16 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run Rust tests
-        run: cargo test
+        run: cargo test --locked
 
       - name: Verify packaging metadata
         run: npm run test:cli-packaging
 
   build-cli:
-    name: Build ${{ matrix.target }}
+    name: Build for ${{ matrix.system }}
     needs: test-cli
     runs-on: ${{ matrix.runner }}
 
@@ -40,18 +40,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-14
-            target: aarch64-apple-darwin
-          - runner: macos-14
-            target: x86_64-apple-darwin
-          - runner: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
+          # These are fixed versions and not "latest". A binary built on a newer Linux needs a newer
+          # C library, and would stop working for people whose system it runs on today.
+          - system: macOS
+            runner: macos-15
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+          - system: Linux on x86-64
+            runner: ubuntu-24.04
+            targets: x86_64-unknown-linux-gnu
+          - system: Linux on ARM64
+            runner: ubuntu-24.04-arm
+            targets: aarch64-unknown-linux-gnu
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Derive release version
         shell: bash
@@ -63,22 +66,22 @@ jobs:
           fi
           echo "INVOICEGEN_VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Add Rust target
-        run: rustup target add ${{ matrix.target }}
-
-      - name: Build CLI archive
+      - name: Build CLI archives
         env:
-          CARGO_BUILD_TARGET: ${{ matrix.target }}
-        run: node script/build_cli_release.mjs
+          TARGETS: ${{ matrix.targets }}
+        shell: bash
+        run: |
+          for target in $TARGETS; do
+            rustup target add "$target"
+            CARGO_BUILD_TARGET="$target" node script/build_cli_release.mjs
+          done
 
-      - name: Upload CLI artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload CLI artifacts
+        uses: actions/upload-artifact@v7
         with:
-          name: cli-${{ matrix.target }}
-          path: |
-            dist/cli/${{ matrix.target }}
-            dist/cli/invoicegen-rs-*-${{ matrix.target }}.tar.gz
-            dist/cli/invoicegen-rs-*-${{ matrix.target }}.tar.gz.sha256
+          name: cli-${{ runner.os }}-${{ runner.arch }}
+          path: dist/cli
+          if-no-files-found: error
 
   publish-github-assets:
     name: Upload CLI release assets
@@ -87,8 +90,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
 
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
       - name: Download CLI artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: cli-*
           merge-multiple: true
@@ -98,12 +104,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        shell: bash
         run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --title "InvoiceGen ${GITHUB_REF_NAME#v}" --notes "InvoiceGen CLI release ${GITHUB_REF_NAME#v}."
-          fi
-          gh release upload "$GITHUB_REF_NAME" dist/cli/*.tar.gz dist/cli/*.sha256 --clobber
+          node script/publish_release_assets.mjs "$GITHUB_REF_NAME" \
+            dist/cli/*.tar.gz dist/cli/*.sha256
 
   publish-npm:
     name: Publish npm packages
@@ -113,17 +116,17 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node for npm trusted publishing
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
       - name: Download CLI artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: cli-*
           merge-multiple: true
@@ -133,11 +136,11 @@ jobs:
         shell: bash
         run: |
           if [[ "$GITHUB_REF_NAME" == v* ]]; then
-            echo "INVOICEGEN_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+            version="${GITHUB_REF_NAME#v}"
           else
             version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-            echo "INVOICEGEN_VERSION=$version" >> "$GITHUB_ENV"
           fi
+          echo "INVOICEGEN_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Stage npm packages
         run: npm run stage:npm-cli
@@ -160,7 +163,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Derive release version and source checksum
         shell: bash
@@ -171,7 +174,9 @@ jobs:
             version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
           fi
           source_url="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/v${version}.tar.gz"
-          curl -sL "$source_url" -o /tmp/invoicegen-source.tar.gz
+          # With --fail, an error page is not taken for the source and given a checksum.
+          curl --fail --silent --show-error --location --retry 5 --max-time 120 \
+            "$source_url" --output /tmp/invoicegen-source.tar.gz
           echo "INVOICEGEN_VERSION=$version" >> "$GITHUB_ENV"
           echo "INVOICEGEN_SOURCE_SHA256=$(sha256sum /tmp/invoicegen-source.tar.gz | awk '{print $1}')" >> "$GITHUB_ENV"
 
@@ -180,7 +185,7 @@ jobs:
 
       - name: Check out Homebrew tap
         if: env.HOMEBREW_TAP_TOKEN != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ env.HOMEBREW_TAP_REPOSITORY }}
           token: ${{ env.HOMEBREW_TAP_TOKEN }}

@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+/// Asks about unsaved changes before a window closes. SwiftUI has no hook for that, so this puts
+/// itself in front of the delegate that SwiftUI gave the window and passes on everything else.
 struct WindowCloseGuard: NSViewRepresentable {
     @ObservedObject var model: AppModel
 
@@ -26,50 +28,46 @@ struct WindowCloseGuard: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSWindowDelegate {
         weak var model: AppModel?
-        weak var window: NSWindow?
-        var previousDelegate: NSWindowDelegate?
+        private weak var window: NSWindow?
+        private var previousDelegate: NSWindowDelegate?
 
         init(model: AppModel) {
             self.model = model
         }
 
+        @MainActor
         func install(on window: NSWindow?) {
             guard let window else {
                 uninstall()
                 return
             }
-            if self.window === window {
-                if window.delegate !== self {
-                    previousDelegate = window.delegate
-                    window.delegate = self
-                }
-                return
+            if self.window !== window {
+                uninstall()
+                self.window = window
             }
-
-            uninstall()
-            self.window = window
-            previousDelegate = window.delegate
-            window.delegate = self
+            // SwiftUI may put its own delegate back at any time.
+            if window.delegate !== self {
+                previousDelegate = window.delegate
+                window.delegate = self
+            }
+            precondition(previousDelegate !== self, "passing on to itself would never end")
         }
 
+        @MainActor
         func uninstall() {
-            guard let window else {
-                previousDelegate = nil
-                return
-            }
-            if window.delegate === self {
+            if let window, window.delegate === self {
                 window.delegate = previousDelegate
             }
-            self.window = nil
+            window = nil
             previousDelegate = nil
         }
 
         func windowShouldClose(_ sender: NSWindow) -> Bool {
-            guard model?.hasDirtyDraft == true else {
+            guard let model, model.hasDirtyDraft else {
                 return previousDelegate?.windowShouldClose?(sender) ?? true
             }
 
-            model?.requestNavigation(to: .closeWindow)
+            model.requestNavigation(to: .closeWindow)
             return false
         }
 

@@ -3,7 +3,13 @@ import XCTest
 
 final class InvoiceListLayoutArchitectureTests: XCTestCase {
     func testSectionViewsDoNotNestNavigationSplitViewInsideAppDetail() throws {
-        for fileName in ["InvoicesView.swift", "ClientsView.swift", "ProjectsView.swift"] {
+        let fileNames = [
+            "InvoicesView.swift", "InvoiceEditorView.swift",
+            "ClientsView.swift", "ClientEditorView.swift",
+            "ProjectsView.swift", "ProjectEditorView.swift",
+            "SettingsView.swift", "DashboardView.swift"
+        ]
+        for fileName in fileNames {
             let source = try viewSource(named: fileName)
 
             XCTAssertFalse(

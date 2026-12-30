@@ -20,6 +20,6 @@ final class InvoiceSummaryRowContentTests: XCTestCase {
         XCTAssertEqual(content.statusLabel, "Draft")
         XCTAssertEqual(content.amountText, "2.00")
         XCTAssertEqual(content.clientName, "EigenCloud")
-        XCTAssertGreaterThanOrEqual(content.minimumHeight, 58)
+        XCTAssertGreaterThanOrEqual(content.heightMin, 58)
     }
 }

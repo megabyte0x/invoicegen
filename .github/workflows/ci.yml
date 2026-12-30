@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Command line tool on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # The completion scripts are run in their own shells, and the image has only Bash.
+      - name: Install shells
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes zsh fish
+
+      - name: Check format
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build and pack for this platform
+        run: node script/build_cli_release.mjs
+
+  website:
+    name: Website and packaging
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install packages
+        run: |
+          npm install --global "$(node --print 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+
+      - name: Check types
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build:site
+
+      - name: Check pages
+        run: pnpm test:site-seo
+
+      - name: Check packaging
+        run: pnpm test:cli-packaging
+
+  # Everything that needs a Mac is in one job. GitHub gives out few of these machines at a time, and
+  # a second job can wait until it is cancelled.
+  mac:
+    name: Mac app, and command line tool on a Mac
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Show toolchain
+        run: |
+          swift --version
+          sw_vers
+
+      # The flag is passed here and not set in Package.swift, because a newer compiler may add a
+      # warning, and that must not stop anyone from building a release from its source.
+      - name: Build
+        run: swift build -Xswiftc -warnings-as-errors
+
+      - name: Test
+        env:
+          INVOICEGEN_RENDER_DIRECTORY: ${{ github.workspace }}/dist/render
+        run: swift test -Xswiftc -warnings-as-errors
+
+      - name: Upload pictures of the screens and invoices
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-app-renders
+          path: dist/render
+          if-no-files-found: error
+
+      - name: Test the command line tool
+        run: |
+          command -v fish || brew install fish
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+
+      # Without signing variables this makes an ad-hoc signed disk image. It cannot be handed out,
+      # but it shows before a tag is pushed that a release can be packaged.
+      - name: Package
+        run: ./script/package_release.sh
+
+      - name: Upload disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-app-disk-image
+          path: dist/release/*.dmg
+          if-no-files-found: error

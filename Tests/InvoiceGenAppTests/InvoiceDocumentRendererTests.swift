@@ -26,8 +26,14 @@ final class InvoiceDocumentRendererTests: XCTestCase {
 
         let exportedDocument = try XCTUnwrap(PDFDocument(url: outputURL))
         XCTAssertEqual(exportedDocument.pageCount, 2)
-        XCTAssertEqual(exportedDocument.page(at: 0)?.bounds(for: .mediaBox).size, InvoiceDocument.pageSize)
-        XCTAssertEqual(exportedDocument.page(at: 1)?.bounds(for: .mediaBox).size, InvoiceDocument.pageSize)
+        XCTAssertEqual(
+            exportedDocument.page(at: 0)?.bounds(for: .mediaBox).size,
+            InvoiceDocument.pageSize
+        )
+        XCTAssertEqual(
+            exportedDocument.page(at: 1)?.bounds(for: .mediaBox).size,
+            InvoiceDocument.pageSize
+        )
         XCTAssertTrue(exportedDocument.page(at: 0)?.string?.contains("FIRST PAGE CONTENT") == true)
         XCTAssertTrue(exportedDocument.page(at: 1)?.string?.contains("SECOND PAGE CONTENT") == true)
     }

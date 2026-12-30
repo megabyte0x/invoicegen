@@ -92,7 +92,12 @@
     </script>
     <script>
       (function() {
-        const storedTheme = localStorage.getItem('theme');
+        let storedTheme = null;
+        try {
+          storedTheme = localStorage.getItem('theme');
+        } catch {
+          // A browser that blocks storage throws here. The system's theme is used then.
+        }
         if (storedTheme === 'dark' || (!storedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
           document.documentElement.classList.add('dark');
         } else {

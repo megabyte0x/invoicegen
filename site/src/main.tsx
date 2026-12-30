@@ -1,23 +1,23 @@
 import { Analytics } from '@vercel/analytics/react';
-import React from 'react';
+import { StrictMode } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
 
-const rootElement = document.getElementById('root');
-
-if (!rootElement) {
-  throw new Error('InvoiceGen app root was not found');
-}
-
+// The build has already rendered the page into this element.
 hydrateRoot(
-  rootElement,
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
+    findElement('root'),
+    <StrictMode>
+        <App />
+    </StrictMode>,
 );
 
-const analyticsElement = document.getElementById('analytics-root');
-if (analyticsElement) {
-  createRoot(analyticsElement).render(<Analytics />);
+// Counting visits is apart from the page, so that a problem with it cannot take the page down.
+createRoot(findElement('analytics-root')).render(<Analytics />);
+
+/** Both elements are in site/index.html, so a missing one is a mistake in that file. */
+function findElement(id: string): HTMLElement {
+    const element = document.getElementById(id);
+    if (element === null) throw new Error(`site/index.html must have an element with id ${id}`);
+    return element;
 }

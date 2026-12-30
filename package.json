@@ -2,7 +2,8 @@
   "name": "invoicegen-site",
   "version": "0.2.1",
   "private": true,
-  "packageManager": "pnpm@11.5.1",
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
   "scripts": {
     "dev": "node script/render_site_shell.mjs && vite --host 127.0.0.1",
     "build": "pnpm build:site",
@@ -14,19 +15,21 @@
     "build:cli-release": "node script/build_cli_release.mjs",
     "stage:npm-cli": "node script/stage_npm_packages.mjs",
     "render:homebrew-cli": "node script/render_homebrew_formula.mjs",
-    "test:cli-packaging": "node script/verify_cli_packaging.mjs"
+    "test:cli-packaging": "node script/verify_cli_packaging.mjs",
+    "set:version": "node script/set_version.mjs",
+    "release:notes": "node script/release_notes.mjs"
   },
   "dependencies": {
-    "@vercel/analytics": "^2.0.1",
-    "react": "latest",
-    "react-dom": "latest"
+    "@vercel/analytics": "2.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "@vitejs/plugin-react": "latest",
-    "sharp": "^0.35.3",
-    "typescript": "latest",
-    "vite": "latest"
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "sharp": "0.35.6",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
   }
 }

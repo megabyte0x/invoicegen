@@ -13,7 +13,12 @@ final class InvoiceCoreTests: XCTestCase {
             number: "INV-2026-0001",
             dueDate: Date(),
             lineItems: [
-                InvoiceLineItem(title: "Work", quantity: 2, unitPriceMinorUnits: 10000, taxRatePercent: 10)
+                InvoiceLineItem(
+                    title: "Work",
+                    quantity: 2,
+                    unitPriceMinorUnits: 10000,
+                    taxRatePercent: 10
+                )
             ]
         )
 
@@ -62,8 +67,8 @@ final class InvoiceCoreTests: XCTestCase {
         let items = (0..<50).map { index in
             InvoiceLineItem(
                 title: "Large \(index)",
-                quantity: InvoiceAmountPolicy.maximumQuantity,
-                unitPriceMinorUnits: InvoiceAmountPolicy.maximumMoneyMinorUnits,
+                quantity: Limits.quantityMax,
+                unitPriceMinorUnits: Limits.moneyMinorUnitsMax,
                 taxRatePercent: 100
             )
         }
@@ -168,7 +173,10 @@ final class InvoiceCoreTests: XCTestCase {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
 
-        let settings = try decoder.decode(InvoiceAutoGenerationSettings.self, from: Data(legacyJSON.utf8))
+        let settings = try decoder.decode(
+            InvoiceAutoGenerationSettings.self,
+            from: Data(legacyJSON.utf8)
+        )
 
         XCTAssertEqual(settings.intervalDays, 2)
     }
@@ -238,7 +246,10 @@ final class InvoiceCoreTests: XCTestCase {
 
         XCTAssertEqual(generated.count, 1)
         XCTAssertEqual(book.invoices.count, 2)
-        XCTAssertEqual(book.invoices[0].autoGeneration.nextGenerationDate, date(year: 2026, month: 1, day: 15))
+        XCTAssertEqual(
+            book.invoices[0].autoGeneration.nextGenerationDate,
+            date(year: 2026, month: 1, day: 15)
+        )
 
         let generatedInvoice = book.invoices[1]
         XCTAssertEqual(generatedInvoice.number, "INV-2026-0002")
@@ -252,7 +263,10 @@ final class InvoiceCoreTests: XCTestCase {
         XCTAssertEqual(generatedInvoice.payments, [])
         XCTAssertEqual(generatedInvoice.notes, "Monthly support")
         XCTAssertEqual(generatedInvoice.terms, "Net 14.")
-        XCTAssertEqual(generatedInvoice.acceptedPaymentDetailIDs, sourceInvoice.acceptedPaymentDetailIDs)
+        XCTAssertEqual(
+            generatedInvoice.acceptedPaymentDetailIDs,
+            sourceInvoice.acceptedPaymentDetailIDs
+        )
         XCTAssertFalse(generatedInvoice.autoGeneration.isEnabled)
     }
 
@@ -285,12 +299,16 @@ final class InvoiceCoreTests: XCTestCase {
             "INV-2026-0003",
             "INV-2026-0004"
         ])
-        XCTAssertEqual(book.invoices[0].autoGeneration.nextGenerationDate, date(year: 2026, month: 1, day: 29))
+        XCTAssertEqual(
+            book.invoices[0].autoGeneration.nextGenerationDate,
+            date(year: 2026, month: 1, day: 29)
+        )
         XCTAssertEqual(book.invoices.dropFirst().filter { $0.autoGeneration.isEnabled }.count, 0)
     }
 
     func testLocalStoreRoundTrip() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let url = directory.appendingPathComponent("store.json")
         let store = LocalInvoiceStore(url: url)
         let book = InvoiceBook.sample()
@@ -304,7 +322,8 @@ final class InvoiceCoreTests: XCTestCase {
     }
 
     func testLocalStoreKeepsBackupBeforeReplacingExistingStore() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let url = directory.appendingPathComponent("store.json")
         let backupURL = url.appendingPathExtension("bak")
         let store = LocalInvoiceStore(url: url)
@@ -322,7 +341,8 @@ final class InvoiceCoreTests: XCTestCase {
     }
 
     func testLocalStoreRejectsInvalidInvoiceBookWithoutReplacingExistingStore() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let url = directory.appendingPathComponent("store.json")
         let store = LocalInvoiceStore(url: url)
         let validInvoice = Invoice(
@@ -333,7 +353,10 @@ final class InvoiceCoreTests: XCTestCase {
                 InvoiceLineItem(title: "Work", unitPriceMinorUnits: 10_000)
             ]
         )
-        try store.save(InvoiceBook(businessProfile: BusinessProfile(name: "Valid Co"), invoices: [validInvoice]))
+        try store.save(InvoiceBook(
+            businessProfile: BusinessProfile(name: "Valid Co"),
+            invoices: [validInvoice]
+        ))
 
         let invalidInvoice = Invoice(
             number: "   ",
@@ -346,8 +369,9 @@ final class InvoiceCoreTests: XCTestCase {
         )
 
         XCTAssertThrowsError(try store.save(InvoiceBook(invoices: [invalidInvoice]))) { error in
-            XCTAssertTrue(error.localizedDescription.contains("Invoice number is required"), "\(error)")
-            XCTAssertTrue(error.localizedDescription.contains("Due date cannot be before issue date"), "\(error)")
+            let description = error.localizedDescription
+            XCTAssertTrue(description.contains("Invoice number is required"), description)
+            XCTAssertTrue(description.contains("Due date cannot be before issue date"), description)
         }
 
         let loaded = try store.load()
@@ -356,7 +380,8 @@ final class InvoiceCoreTests: XCTestCase {
     }
 
     func testLocalStoreExportsAndRestoresStoreFile() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let url = directory.appendingPathComponent("store.json")
         let exportURL = directory.appendingPathComponent("backups/exported-store.json")
         let store = LocalInvoiceStore(url: url)
@@ -371,7 +396,8 @@ final class InvoiceCoreTests: XCTestCase {
     }
 
     func testRestoreRefreshesCanonicalInvoiceStatusBeforeReturning() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let storeURL = directory.appendingPathComponent("store.json")
         let backupURL = directory.appendingPathComponent("backup.json")
         let store = LocalInvoiceStore(url: storeURL)
@@ -514,7 +540,8 @@ final class InvoiceCoreTests: XCTestCase {
             ],
             acceptedPaymentDetailIDs: [bankDetails.id, cryptoDetails.id]
         )
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let url = directory.appendingPathComponent("store.json")
         let store = LocalInvoiceStore(url: url)
         let book = InvoiceBook(
@@ -526,7 +553,10 @@ final class InvoiceCoreTests: XCTestCase {
         let loaded = try store.load()
 
         XCTAssertEqual(loaded.paymentAcceptanceDetails, [bankDetails, cryptoDetails])
-        XCTAssertEqual(loaded.invoices.first?.acceptedPaymentDetailIDs, [bankDetails.id, cryptoDetails.id])
+        XCTAssertEqual(
+            loaded.invoices.first?.acceptedPaymentDetailIDs,
+            [bankDetails.id, cryptoDetails.id]
+        )
 
         let rendered = InvoiceTextRenderer.render(invoice: invoice, book: loaded)
         XCTAssertTrue(rendered.contains("Payment Acceptance"))

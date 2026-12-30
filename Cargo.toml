@@ -20,6 +20,39 @@ path = "src/main.rs"
 name = "rust_cli_contract"
 path = "RustTests/rust_cli_contract.rs"
 
-[dependencies]
-clap = { version = "4.6.1", features = ["derive"] }
-clap_complete = "4.6.5"
+[[test]]
+name = "store_safety"
+path = "RustTests/store_safety.rs"
+
+[[test]]
+name = "completion"
+path = "RustTests/completion.rs"
+
+[[test]]
+name = "tidy"
+path = "RustTests/tidy.rs"
+
+# No dependencies: see docs/TIGER_STYLE.md.
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Counts and amounts are checked where they are converted, and `as` keeps that short.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+# The store and the command line are one crate. Their errors are documented where they are made.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# `format!` into a string is easier to read than `write!` with a result that cannot fail.
+format_push_string = "allow"
+# Four identifiers in a struct of identifiers are not a repetition.
+struct_field_names = "allow"
+# "The name is not empty" is said better by `!name.is_empty()` than by a comparison with nothing.
+assert_is_empty = "allow"
+# The text of a table does not get clearer when a long list of rows is cut in two.
+too_many_lines = "allow"

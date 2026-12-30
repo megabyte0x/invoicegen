@@ -36,7 +36,10 @@ final class AppModelBindingTests: XCTestCase {
 
     func testNormalSaveDoesNotOverwriteStoreAfterLoadFailure() throws {
         let url = temporaryStoreURL()
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         try "not valid json".write(to: url, atomically: true, encoding: .utf8)
 
         let model = AppModel(store: LocalInvoiceStore(url: url))
@@ -190,7 +193,10 @@ final class AppModelBindingTests: XCTestCase {
         let loaded = try store.load()
         XCTAssertEqual(loaded.invoices.count, 2)
         XCTAssertEqual(loaded.invoices.last?.number, "INV-1970-0002")
-        XCTAssertEqual(model.automaticGenerationCheckScheduledFor, generationDate.addingTimeInterval(86_400))
+        XCTAssertEqual(
+            model.automaticGenerationCheckScheduledFor,
+            generationDate.addingTimeInterval(86_400)
+        )
     }
 
     func testAutomaticGenerationTimerFiresWithoutManualSaveOrInteraction() async throws {

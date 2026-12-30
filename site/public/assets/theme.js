@@ -1,41 +1,48 @@
+/**
+ * The theme of the static pages. It runs in the head, before the page is shown, so that a page
+ * never appears in the wrong theme first. The home page keeps its choice under the same key.
+ */
 (function () {
-  const root = document.documentElement;
-  const media = window.matchMedia('(prefers-color-scheme: dark)');
+    'use strict';
 
-  function currentTheme() {
-    let stored;
-    try {
-      stored = localStorage.getItem('theme');
-    } catch {
-      stored = null;
-    }
-    return stored === 'dark' || stored === 'light'
-      ? stored
-      : media.matches ? 'dark' : 'light';
-  }
+    const themeKey = 'theme';
+    const root = document.documentElement;
+    const darkPreference = window.matchMedia('(prefers-color-scheme: dark)');
 
-  function apply(theme, persist) {
-    root.classList.toggle('dark', theme === 'dark');
-    root.style.colorScheme = theme;
-    if (persist) {
-      try {
-        localStorage.setItem('theme', theme);
-      } catch {
-        // The selected theme still applies when storage is unavailable.
-      }
-    }
-    document.querySelectorAll('[data-theme-label]').forEach((label) => {
-      label.textContent = theme === 'dark' ? 'Light theme' : 'Dark theme';
+    showTheme(readTheme());
+    document.addEventListener('DOMContentLoaded', function () {
+        showTheme(readTheme());
+        for (const button of document.querySelectorAll('[data-theme-toggle]')) {
+            button.addEventListener('click', toggleTheme);
+        }
     });
-  }
 
-  apply(currentTheme(), false);
-  document.addEventListener('DOMContentLoaded', function () {
-    apply(currentTheme(), false);
-    document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
-      button.addEventListener('click', function () {
-        apply(root.classList.contains('dark') ? 'light' : 'dark', true);
-      });
-    });
-  });
+    function toggleTheme() {
+        const theme = root.classList.contains('dark') ? 'light' : 'dark';
+        showTheme(theme);
+        try {
+            localStorage.setItem(themeKey, theme);
+        } catch {
+            // The selected theme still applies when storage is unavailable.
+        }
+    }
+
+    function readTheme() {
+        let theme = null;
+        try {
+            theme = localStorage.getItem(themeKey);
+        } catch {
+            // Without storage there is no earlier choice, so the system's theme is used.
+        }
+        if (theme === 'dark' || theme === 'light') return theme;
+        return darkPreference.matches ? 'dark' : 'light';
+    }
+
+    function showTheme(theme) {
+        root.classList.toggle('dark', theme === 'dark');
+        root.style.colorScheme = theme;
+        for (const label of document.querySelectorAll('[data-theme-label]')) {
+            label.textContent = theme === 'dark' ? 'Light theme' : 'Dark theme';
+        }
+    }
 })();

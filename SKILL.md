@@ -5,7 +5,7 @@ description: Use when working in the InvoiceGen repository on the Rust CLI, the 
 
 # InvoiceGen CLI
 
-Use this skill in the repo root at `/Users/megabyte0x/Developer/invoicegen`.
+Run every command from the root of the repository.
 
 ## Core Rule
 
@@ -14,15 +14,19 @@ Treat the Swift app and Rust CLI as two clients for the same local-first invoice
 ## Files To Inspect
 
 - Rust CLI entrypoint: `src/main.rs`
-- Rust command handling: `src/cli.rs`
-- Rust domain and rendering logic: `src/domain.rs`
-- Rust store persistence: `src/store.rs`
-- Rust JSON parser/serializer: `src/json.rs`
-- Rust contract tests: `RustTests/rust_cli_contract.rs`
+- Every command and option, as one table: `src/command_line/table.rs`
+- What each command does: `src/commands/`
+- Invoices, clients, projects, validation and automatic invoices: `src/book/`
+- Invoice text and PDF: `src/render/`
+- Reading and writing the store: `src/store/`
+- JSON, money and dates: `src/json.rs`, `src/money.rs`, `src/calendar.rs`
+- Limits, the same as in the Mac app: `src/limits.rs` and `Sources/InvoiceCore/Limits.swift`
+- Tests: `RustTests/rust_cli_contract.rs`, `RustTests/store_safety.rs`, `RustTests/completion.rs`, `RustTests/tidy.rs`
+- Code style: `docs/TIGER_STYLE.md`
 - npm package metadata and wrapper: `npm/`
 - CLI release scripts: `script/build_cli_release.mjs`, `script/stage_npm_packages.mjs`, `script/render_homebrew_formula.mjs`, `script/verify_cli_packaging.mjs`
 - Homebrew formula template: `Formula/invoicegen.rb`
-- CLI release workflow: `.github/workflows/publish.yml`
+- Release workflows: `.github/workflows/publish.yml` for the CLI and `.github/workflows/release.yml` for the Mac app
 - Swift source of truth: `Sources/InvoiceCore/`
 
 ## How To Use The CLI
@@ -66,7 +70,7 @@ cargo run -- --store /tmp/invoicegen-store.json store restore /tmp/invoicegen-ba
 
 When `--store` is omitted, the CLI honors `INVOICEGEN_APP_STORE`. If that environment variable is also unset, it uses the same default app store convention as the macOS app.
 
-The CLI uses Clap for command parsing, help, validation, and shell completion generation. Keep the command builder in `src/cli.rs` aligned with handler behavior and contract tests.
+Parsing, help, error messages and shell completions all come from the one table in `src/command_line/table.rs`. Add a command or option there, and a test in `RustTests/rust_cli_contract.rs`.
 
 List, show, summary, and config commands support `--format text|tsv|csv|json`. List commands support targeted filters such as `--query`, `--status`, `--client`, `--sort`, and `--reverse` where relevant.
 
@@ -130,7 +134,8 @@ Destructive delete commands require `--force`; do not remove that guard when ext
 
 - Prefer `/tmp/...` stores while testing.
 - Do not run `seed-sample --force` against the user's real app store unless explicitly asked.
-- Keep backup behavior intact: saving over an existing store creates `store.json.bak`.
+- Keep backup behavior intact: saving over an existing store creates `store.json.bak`. A store that cannot be read never replaces the backup. It is kept as `store.json.unreadable` when a backup is restored over it.
+- Stores with a `schemaVersion` that is newer than the program knows are refused, because saving one would drop what it cannot read.
 - Use `store export PATH` and `store restore PATH --force` for explicit backup and recovery workflows.
 - Keep shared validation intact so invalid invoice numbers, duplicate invoice numbers, invalid dates, invalid currency codes, non-positive quantities, negative prices, invalid tax rates, and overpayments cannot replace the store.
 - Preserve legacy decoding behavior for stores missing v2 fields such as `paymentAcceptanceDetails`, `acceptedPaymentDetailIDs`, and `autoGeneration`.
@@ -140,8 +145,8 @@ Destructive delete commands require `--force`; do not remove that guard when ext
 - Money parsing and formatting must match `Sources/InvoiceCore/Money.swift`.
 - Text invoice rendering must match `Sources/InvoiceCore/InvoiceTextRenderer.swift` closely enough for copied raw invoice text to remain compatible.
 - Status refresh behavior must match Swift: paid invoices become `paid`; sent, paid, or overdue invoices can refresh to `sent` or `overdue`; void invoices stay void.
-- Automatic invoice generation must match `Sources/InvoiceCore/Models.swift`: `intervalDays` is clamped to `1...3650`, legacy `intervalSeconds` decodes to days, generated copies are appended with fresh IDs, and catch-up is capped at 24 generated copies per source invoice per run.
-- The Rust CLI intentionally keeps dependencies narrow. Clap and `clap_complete` are accepted for parser, help, validation, and completion behavior; avoid adding more dependencies unless the user explicitly accepts that tradeoff.
+- Automatic invoice generation must match `Sources/InvoiceCore/`: `intervalDays` is clamped to `1...3650`, legacy `intervalSeconds` decodes to days, generated copies are appended with fresh IDs, and catch-up is capped at 24 generated copies per source invoice per run.
+- The Rust CLI and the Mac app have no outside dependencies. Do not add one unless the user explicitly accepts that tradeoff.
 
 ## Verification
 
@@ -149,6 +154,7 @@ Run Rust verification after CLI changes:
 
 ```sh
 cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
@@ -176,5 +182,6 @@ Use strict `npm run stage:npm-cli` only when all platform binaries exist in `dis
 
 The release workflow expects this publishing setup:
 
+- One version in every file: `pnpm set:version 1.2.3` sets it, and `CHANGELOG.md` needs a heading for it
 - npm Trusted Publishers configured for `@megabyte0x/invoicegen` and each platform package with workflow filename `publish.yml`
 - `HOMEBREW_TAP_TOKEN` for pushing `Formula/invoicegen.rb` to `megabyte0x/homebrew-tap`

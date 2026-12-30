@@ -1,207 +1,153 @@
 import Foundation
 import InvoiceCore
 
-enum EditorField: Hashable {
-    case invoiceNumber
-    case invoiceDueDate
-    case invoiceCurrency
-    case automaticGenerationInterval
-    case lineItemTitle(UUID)
-    case lineItemQuantity(UUID)
-    case lineItemUnitPrice(UUID)
-    case lineItemTaxRate(UUID)
-    case clientName
-    case projectName
-    case projectHourlyRate
-    case businessCurrency
-    case paymentTermsDays
-    case paymentDetailLabel(UUID)
-}
-
-struct EditorIssue: Identifiable, Equatable {
-    var id: EditorField { field }
-    var field: EditorField
-    var message: String
-}
-
-struct EditorCommitError: LocalizedError, Equatable {
-    var issues: [EditorIssue]
-
-    var errorDescription: String? {
-        issues.map(\.message).joined(separator: "\n")
-    }
-}
-
+/// Turns the rules of InvoiceCore into sentences next to fields. The rules are not repeated here:
+/// a draft that passes in the editor and fails in the store would leave the person with an alert
+/// and no field to fix.
 enum EditorValidator {
     static func invoiceIssues(for invoice: Invoice, in book: InvoiceBook) -> [EditorIssue] {
-        var issues: [EditorIssue] = []
-        let trimmedNumber = invoice.number.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if trimmedNumber.isEmpty {
-            issues.append(EditorIssue(
-                field: .invoiceNumber,
-                message: "Invoice number is required."
-            ))
-        } else if book.invoices.contains(where: {
-            $0.id != invoice.id &&
-                $0.number.trimmingCharacters(in: .whitespacesAndNewlines)
-                    .localizedCaseInsensitiveCompare(trimmedNumber) == .orderedSame
-        }) {
-            issues.append(EditorIssue(
-                field: .invoiceNumber,
-                message: "Invoice number must be unique."
-            ))
-        }
-
-        if invoice.dueDate < invoice.issueDate {
-            issues.append(EditorIssue(
-                field: .invoiceDueDate,
-                message: "Due date cannot be before the issue date."
-            ))
-        }
-
-        if !isValidCurrencyCode(invoice.currencyCode) {
-            issues.append(EditorIssue(
-                field: .invoiceCurrency,
-                message: "Invoice currency must be a three-letter uppercase code."
-            ))
-        }
-
-        if invoice.autoGeneration.isEnabled,
-           !(1...InvoiceAutoGenerationSettings.maximumIntervalDays).contains(invoice.autoGeneration.intervalDays) {
-            issues.append(EditorIssue(
-                field: .automaticGenerationInterval,
-                message: "Automatic generation interval must be between 1 and 3650 days."
-            ))
-        }
-
+        var issues = headerIssues(for: invoice, in: book)
         for item in invoice.lineItems {
-            if item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                issues.append(EditorIssue(
-                    field: .lineItemTitle(item.id),
-                    message: "Line item title is required."
-                ))
-            }
-            if item.quantity <= 0 || !item.quantity.isFinite || item.quantity > InvoiceAmountPolicy.maximumQuantity {
-                issues.append(EditorIssue(
-                    field: .lineItemQuantity(item.id),
-                    message: "Line item quantity must be greater than zero and no more than 1,000,000."
-                ))
-            }
-            if item.unitPriceMinorUnits < 0 || item.unitPriceMinorUnits > InvoiceAmountPolicy.maximumMoneyMinorUnits {
-                issues.append(EditorIssue(
-                    field: .lineItemUnitPrice(item.id),
-                    message: "Line item unit price must be between 0.00 and 1,000,000,000.00."
-                ))
-            }
-            if item.taxRatePercent < 0 || item.taxRatePercent > 100 || !item.taxRatePercent.isFinite {
-                issues.append(EditorIssue(
-                    field: .lineItemTaxRate(item.id),
-                    message: "Line item tax rate must be between 0 and 100."
-                ))
-            }
-            if item.quantity > 0,
-               item.quantity <= InvoiceAmountPolicy.maximumQuantity,
-               item.unitPriceMinorUnits >= 0,
-               item.unitPriceMinorUnits <= InvoiceAmountPolicy.maximumMoneyMinorUnits,
-               item.taxRatePercent >= 0,
-               item.taxRatePercent <= 100,
-               item.taxRatePercent.isFinite,
-               item.calculatedTotalMinorUnits == nil {
-                issues.append(EditorIssue(
-                    field: .lineItemQuantity(item.id),
-                    message: "Quantity and unit price produce a line amount that is too large to calculate."
-                ))
-            }
+            issues += lineItemIssues(for: item)
         }
-
-        for payment in invoice.payments where payment.amountMinorUnits <= 0 {
+        // Payments and totals have no field of their own, so these go to the top of the editor.
+        for payment in invoice.payments where !payment.amountIsValid {
             issues.append(EditorIssue(
                 field: .invoiceNumber,
                 message: "Payment amount must be greater than zero."
             ))
         }
-
-        let hasInvalidLineAmount = invoice.lineItems.contains { item in
-            item.quantity <= 0 ||
-                item.quantity > InvoiceAmountPolicy.maximumQuantity ||
-                !item.quantity.isFinite ||
-                item.unitPriceMinorUnits < 0 ||
-                item.unitPriceMinorUnits > InvoiceAmountPolicy.maximumMoneyMinorUnits ||
-                item.taxRatePercent < 0 ||
-                item.taxRatePercent > 100 ||
-                !item.taxRatePercent.isFinite ||
-                item.calculatedTotalMinorUnits == nil
+        if let message = amountsMessage(for: invoice.amountsIssue) {
+            issues.append(EditorIssue(field: .invoiceNumber, message: message))
         }
-
-        if !hasInvalidLineAmount,
-           (invoice.calculatedTotalMinorUnits == nil || invoice.calculatedPaidMinorUnits == nil) {
-            issues.append(EditorIssue(
-                field: .invoiceNumber,
-                message: "Invoice totals are too large to calculate. Reduce one or more line-item amounts."
-            ))
-        } else if !hasInvalidLineAmount, invoice.paidMinorUnits > invoice.totalMinorUnits {
-            issues.append(EditorIssue(
-                field: .invoiceNumber,
-                message: "Recorded payments cannot exceed the invoice total."
-            ))
-        }
-
+        precondition(issues.allSatisfy { $0.field.draftKind == .invoice })
         return issues
     }
 
     static func clientIssues(for client: Client) -> [EditorIssue] {
-        guard !client.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return [EditorIssue(field: .clientName, message: "Client name is required.")]
-        }
-        return []
+        guard isBlank(client.name) else { return [] }
+        return [EditorIssue(field: .clientName, message: "Client name is required.")]
     }
 
     static func projectIssues(for project: Project) -> [EditorIssue] {
         var issues: [EditorIssue] = []
-
-        if project.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if isBlank(project.name) {
             issues.append(EditorIssue(field: .projectName, message: "Project name is required."))
         }
-        if project.hourlyRateMinorUnits < 0 || project.hourlyRateMinorUnits > InvoiceAmountPolicy.maximumMoneyMinorUnits {
+        if !project.hourlyRateIsValid {
             issues.append(EditorIssue(
                 field: .projectHourlyRate,
                 message: "Project hourly rate must be between 0.00 and 1,000,000,000.00."
             ))
         }
-
         return issues
     }
 
     static func settingsIssues(for settings: WorkspaceSettingsDraft) -> [EditorIssue] {
         var issues: [EditorIssue] = []
-
-        if !isValidCurrencyCode(settings.businessProfile.currencyCode) {
+        if !CurrencyCode.isValid(settings.businessProfile.currencyCode) {
             issues.append(EditorIssue(
                 field: .businessCurrency,
                 message: "Business currency must be a three-letter uppercase code."
             ))
         }
-        if !(0...120).contains(settings.businessProfile.paymentTermsDays) {
+        if !settings.businessProfile.paymentTermsAreValid {
             issues.append(EditorIssue(
                 field: .paymentTermsDays,
                 message: "Payment terms must be between 0 and 120 days."
             ))
         }
-        for detail in settings.paymentAcceptanceDetails where detail.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        for detail in settings.paymentAcceptanceDetails where isBlank(detail.label) {
             issues.append(EditorIssue(
                 field: .paymentDetailLabel(detail.id),
                 message: "Payment detail label is required."
             ))
         }
-
         return issues
     }
 
-    private static func isValidCurrencyCode(_ value: String) -> Bool {
-        let scalars = value.unicodeScalars
-        return scalars.count == 3 && scalars.allSatisfy { scalar in
-            scalar.value >= UnicodeScalar("A").value && scalar.value <= UnicodeScalar("Z").value
+    private static func headerIssues(
+        for invoice: Invoice,
+        in book: InvoiceBook
+    ) -> [EditorIssue] {
+        var issues: [EditorIssue] = []
+        if let message = numberMessage(for: invoice, in: book) {
+            issues.append(EditorIssue(field: .invoiceNumber, message: message))
         }
+        if invoice.dueDateIsBeforeIssueDate {
+            issues.append(EditorIssue(
+                field: .invoiceDueDate,
+                message: "Due date cannot be before the issue date."
+            ))
+        }
+        if !CurrencyCode.isValid(invoice.currencyCode) {
+            issues.append(EditorIssue(
+                field: .invoiceCurrency,
+                message: "Invoice currency must be a three-letter uppercase code."
+            ))
+        }
+        if !invoice.autoGenerationIntervalIsValid {
+            issues.append(EditorIssue(
+                field: .automaticGenerationInterval,
+                message: "Automatic generation interval must be between 1 and 3650 days."
+            ))
+        }
+        return issues
+    }
+
+    private static func numberMessage(for invoice: Invoice, in book: InvoiceBook) -> String? {
+        if invoice.numberIsMissing {
+            return "Invoice number is required."
+        }
+        let numberKey = Invoice.numberKey(invoice.number)
+        let isTaken = book.invoices.contains { other in
+            other.id != invoice.id && Invoice.numberKey(other.number) == numberKey
+        }
+        return isTaken ? "Invoice number must be unique." : nil
+    }
+
+    private static func lineItemIssues(for item: InvoiceLineItem) -> [EditorIssue] {
+        var issues: [EditorIssue] = []
+        if item.titleIsMissing {
+            issues.append(EditorIssue(
+                field: .lineItemTitle(item.id),
+                message: "Line item title is required."
+            ))
+        }
+        if !item.quantityIsValid {
+            issues.append(EditorIssue(
+                field: .lineItemQuantity(item.id),
+                message: "Line item quantity must be greater than zero and no more than 1,000,000."
+            ))
+        }
+        if !item.unitPriceIsValid {
+            issues.append(EditorIssue(
+                field: .lineItemUnitPrice(item.id),
+                message: "Line item unit price must be between 0.00 and 1,000,000,000.00."
+            ))
+        }
+        if !item.taxRateIsValid {
+            issues.append(EditorIssue(
+                field: .lineItemTaxRate(item.id),
+                message: "Line item tax rate must be between 0 and 100."
+            ))
+        }
+        return issues
+    }
+
+    private static func amountsMessage(for issue: InvoiceAmountsIssue?) -> String? {
+        switch issue {
+        case .totalsTooLarge:
+            return "Invoice totals are too large to calculate. "
+                + "Reduce one or more line-item amounts."
+        case .paymentsAboveTotal:
+            return "Recorded payments cannot exceed the invoice total."
+        case nil:
+            return nil
+        }
+    }
+
+    private static func isBlank(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

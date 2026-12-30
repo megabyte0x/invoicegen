@@ -1,142 +1,67 @@
-import Foundation
 import SwiftUI
-import InvoiceCore
 
-struct PendingNavigationAlertCoordinator: Equatable {
-    enum DismissalEffect: Equatable {
-        case preservePendingNavigation
-        case cancelPendingNavigation
-    }
-
-    private(set) var isPresented = false
-    private(set) var dismissalGeneration = 0
-    private var actionDismissalInFlight = false
-    private var dismissalAwaitingResolution = false
-
-    mutating func synchronize(hasPendingNavigation: Bool) {
-        guard !actionDismissalInFlight, !dismissalAwaitingResolution else { return }
-        if hasPendingNavigation {
-            isPresented = true
-        } else {
-            isPresented = false
-        }
-    }
-
-    mutating func beginActionDrivenDismissal() {
-        actionDismissalInFlight = true
-    }
-
-    mutating func presentationChanged(to isPresented: Bool) {
-        guard !isPresented else {
-            self.isPresented = true
-            return
-        }
-
-        self.isPresented = false
-        guard !dismissalAwaitingResolution else { return }
-        dismissalAwaitingResolution = true
-        dismissalGeneration &+= 1
-    }
-
-    mutating func resolveDismissal(hasPendingNavigation: Bool) -> DismissalEffect {
-        guard dismissalAwaitingResolution else { return .preservePendingNavigation }
-        dismissalAwaitingResolution = false
-
-        if actionDismissalInFlight {
-            actionDismissalInFlight = false
-            isPresented = hasPendingNavigation
-            return .preservePendingNavigation
-        }
-
-        isPresented = false
-        return hasPendingNavigation ? .cancelPendingNavigation : .preservePendingNavigation
-    }
-}
-
+/// The main window: the sidebar, one section, and the alerts that belong to the window.
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var sceneID = UUID()
-    @State private var pendingNavigationAlertCoordinator = PendingNavigationAlertCoordinator()
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(selection: sidebarSelection) {
-                Section("Workspace") {
-                    ForEach(AppSection.allCases) { section in
-                        Label {
-                            Text(section.title)
-                        } icon: {
-                            Image(systemName: section.systemImage)
-                                .foregroundStyle(.secondary)
-                        }
-                        .tag(section)
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 280)
-            .navigationTitle("Local Invoice")
+            sidebar
         } detail: {
             detail
                 .searchable(text: $model.searchText, placement: .toolbar)
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        if columnVisibility == .detailOnly {
-                            Button("Workspace") {
-                                columnVisibility = .all
-                            }
-                            .help("Show Workspace")
-                        }
-                    }
-
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        Button {
-                            model.requestNavigation(to: .newInvoice)
-                        } label: {
-                            Label("New Invoice", systemImage: "plus")
-                        }
-                        .help("New Invoice")
-                    }
-                }
+                .toolbar { toolbarContent }
         }
         .background(WindowCloseGuard(model: model))
         .modifier(FocusedDraftCancellationAlert(model: model))
         .modifier(StoreReplacementFeedbackAlert(model: model, sceneID: sceneID))
-        .alert("Local Invoice", isPresented: Binding(
-            get: { model.errorMessage != nil },
-            set: { if !$0 { model.errorMessage = nil } }
-        )) {
+        .alert("Local Invoice", isPresented: $model.errorMessage.isPresent()) {
             Button("OK", role: .cancel) { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
         }
-        .alert(navigationConfirmationTitle, isPresented: pendingNavigationPresented) {
-            Button(isClosingWindow ? "Save and Close" : "Save and Continue") {
-                saveAndContinueNavigation()
+        .modifier(PendingNavigationAlert(model: model))
+    }
+
+    private var sidebar: some View {
+        List(selection: sidebarSelection) {
+            Section("Workspace") {
+                ForEach(AppSection.allCases) { section in
+                    Label {
+                        Text(section.title)
+                    } icon: {
+                        Image(systemName: section.systemImage)
+                            .foregroundStyle(.secondary)
+                    }
+                    .tag(section)
+                }
             }
-            Button(isClosingWindow ? "Discard and Close" : "Discard Changes", role: .destructive) {
-                pendingNavigationAlertCoordinator.beginActionDrivenDismissal()
-                model.discardDirtyDraftsAndContinue()
-            }
-            Button(isClosingWindow ? "Keep Editing" : "Stay Here", role: .cancel) {
-                model.cancelPendingNavigation()
-            }
-        } message: {
-            Text("Your changes have not been saved.")
         }
-        .onChange(of: model.pendingNavigation, initial: true) { _, pendingNavigation in
-            pendingNavigationAlertCoordinator.synchronize(
-                hasPendingNavigation: pendingNavigation != nil
-            )
-        }
-        .onChange(of: pendingNavigationAlertCoordinator.dismissalGeneration) { _, _ in
-            let effect = pendingNavigationAlertCoordinator.resolveDismissal(
-                hasPendingNavigation: model.pendingNavigation != nil
-            )
-            if effect == .cancelPendingNavigation {
-                model.cancelPendingNavigation()
+        .listStyle(.sidebar)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 280)
+        .navigationTitle("Local Invoice")
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            if columnVisibility == .detailOnly {
+                Button("Workspace") {
+                    columnVisibility = .all
+                }
+                .help("Show Workspace")
             }
+        }
+
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                model.requestNavigation(to: .newInvoice)
+            } label: {
+                Label("New Invoice", systemImage: "plus")
+            }
+            .help("New Invoice")
         }
     }
 
@@ -164,60 +89,77 @@ struct ContentView: View {
         case .settings:
             SettingsView(sceneID: sceneID, presentation: .workspace)
                 .onAppear {
-                    activateSettingsDraft()
+                    if model.settingsDraft == nil {
+                        model.beginEditingSettings()
+                    }
+                    model.activeDraftRoute = .settings
                 }
         }
     }
+}
 
-    private var pendingNavigationPresented: Binding<Bool> {
-        Binding(
-            get: { pendingNavigationAlertCoordinator.isPresented },
-            set: { isPresented in
-                pendingNavigationAlertCoordinator.presentationChanged(to: isPresented)
+/// Asks what to do with unsaved changes before the person leaves them.
+private struct PendingNavigationAlert: ViewModifier {
+    @ObservedObject var model: AppModel
+    @State private var coordinator = PendingNavigationAlertCoordinator()
+
+    func body(content: Content) -> some View {
+        content
+            .alert(title, isPresented: isPresented) {
+                Button(isClosingWindow ? "Save and Close" : "Save and Continue") {
+                    coordinator.beginActionDrivenDismissal()
+                    saveAndContinueNavigation()
+                }
+                Button(
+                    isClosingWindow ? "Discard and Close" : "Discard Changes",
+                    role: .destructive
+                ) {
+                    coordinator.beginActionDrivenDismissal()
+                    model.discardDirtyDraftsAndContinue()
+                }
+                Button(isClosingWindow ? "Keep Editing" : "Stay Here", role: .cancel) {
+                    model.cancelPendingNavigation()
+                }
+            } message: {
+                Text("Your changes have not been saved.")
             }
+            .onChange(of: model.pendingNavigation, initial: true) { _, pendingNavigation in
+                coordinator.synchronize(hasPendingNavigation: pendingNavigation != nil)
+            }
+            .onChange(of: coordinator.dismissalGeneration) { _, _ in
+                let effect = coordinator.resolveDismissal(
+                    hasPendingNavigation: model.pendingNavigation != nil
+                )
+                if effect == .cancelPendingNavigation {
+                    model.cancelPendingNavigation()
+                }
+            }
+    }
+
+    private var title: String {
+        isClosingWindow ? "Save changes before closing?" : "Save changes before leaving?"
+    }
+
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { coordinator.isPresented },
+            set: { coordinator.presentationChanged(to: $0) }
         )
     }
 
     private var isClosingWindow: Bool {
-        guard let pendingNavigation = model.pendingNavigation else { return false }
-        if case .closeWindow = pendingNavigation {
-            return true
-        }
-        return false
+        model.pendingNavigation == .closeWindow
     }
 
-    private var navigationConfirmationTitle: String {
-        isClosingWindow ? "Save changes before closing?" : "Save changes before leaving?"
-    }
-
+    /// If the draft cannot be saved, the person stays where they are and sees why. If it can, the
+    /// navigation starts over, because another draft may have changes too.
     private func saveAndContinueNavigation() {
-        pendingNavigationAlertCoordinator.beginActionDrivenDismissal()
         let intent = model.pendingNavigation
-        guard let draftKind = model.dirtyDraftRequiringDecision else {
-            model.cancelPendingNavigation()
-            return
+        let draftKind = model.dirtyDraftRequiringDecision
+        let submission = draftKind.map { model.submitDraft($0) }
+        model.cancelPendingNavigation()
+        if let intent, submission == .saved {
+            model.requestNavigation(to: intent)
         }
-
-        do {
-            try model.commitDraft(draftKind)
-            model.clearEditorIssues()
-            model.cancelPendingNavigation()
-            if let intent {
-                model.requestNavigation(to: intent)
-            }
-        } catch let error as EditorCommitError {
-            model.presentEditorIssues(error.issues)
-            model.cancelPendingNavigation()
-        } catch {
-            model.errorMessage = error.localizedDescription
-            model.cancelPendingNavigation()
-        }
-    }
-
-    private func activateSettingsDraft() {
-        if model.settingsDraft == nil {
-            model.beginEditingSettings()
-        }
-        model.activeDraftRoute = .settings
     }
 }

@@ -1,62 +1,80 @@
 #!/usr/bin/env node
-import fs from "node:fs";
-import path from "node:path";
+/**
+ * Puts the npm packages together in dist/npm: the files in npm/, the release version, and the
+ * binaries that build_cli_release.mjs built.
+ *
+ * A missing binary stops the script. ALLOW_MISSING_CLI_BINARIES=1 lets a developer check the
+ * packages with only the binary of their own machine.
+ */
 
-const root = path.resolve(new URL("..", import.meta.url).pathname);
-const outRoot = path.join(root, "dist", "npm");
-const version = process.env.INVOICEGEN_VERSION ?? readCargoVersion();
-const allowMissingBinaries = process.env.ALLOW_MISSING_CLI_BINARIES === "1";
-const platforms = [
-  ["invoicegen-darwin-arm64", "aarch64-apple-darwin", "invoicegen-rs"],
-  ["invoicegen-darwin-x64", "x86_64-apple-darwin", "invoicegen-rs"],
-  ["invoicegen-linux-arm64", "aarch64-unknown-linux-gnu", "invoicegen-rs"],
-  ["invoicegen-linux-x64", "x86_64-unknown-linux-gnu", "invoicegen-rs"],
-];
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+    binaryName,
+    packageDirectoryNames,
+    packageManifestWithVersion,
+    platforms,
+    readReleaseVersion,
+} from './release_metadata.mjs';
+import {
+    assert,
+    copyDirectory,
+    copyExecutable,
+    formatJSON,
+    readJSON,
+    removeOutputDirectory,
+    repositoryDirectory,
+    runMain,
+    writeText,
+} from './shared.mjs';
 
-fs.rmSync(outRoot, { recursive: true, force: true });
-copyPackage("invoicegen");
-rewritePackageVersion(path.join(outRoot, "invoicegen", "package.json"));
+const outputDirectory = join(repositoryDirectory, 'dist', 'npm');
 
-for (const [packageDir, rustTarget, binaryName] of platforms) {
-  copyPackage(packageDir);
-  const stagedPackageDir = path.join(outRoot, packageDir);
-  rewritePackageVersion(path.join(stagedPackageDir, "package.json"));
-  const sourceBinary = path.join(root, "dist", "cli", rustTarget, "bin", binaryName);
-  const destBinary = path.join(stagedPackageDir, "bin", binaryName);
-  if (fs.existsSync(sourceBinary)) {
-    fs.mkdirSync(path.dirname(destBinary), { recursive: true });
-    fs.copyFileSync(sourceBinary, destBinary);
-    fs.chmodSync(destBinary, 0o755);
-  } else if (!allowMissingBinaries) {
-    throw new Error(`missing release binary for ${packageDir}: ${sourceBinary}`);
-  }
-}
+await runMain(main);
 
-console.log(`Staged npm packages in ${outRoot}`);
+function main() {
+    const version = readReleaseVersion();
+    const allowMissing = process.env.ALLOW_MISSING_CLI_BINARIES === '1';
 
-function copyPackage(packageDir) {
-  const source = path.join(root, "npm", packageDir);
-  const dest = path.join(outRoot, packageDir);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.cpSync(source, dest, { recursive: true });
-}
-
-function rewritePackageVersion(packagePath) {
-  const pkg = JSON.parse(fs.readFileSync(packagePath, "utf8"));
-  pkg.version = version;
-  if (pkg.optionalDependencies) {
-    for (const key of Object.keys(pkg.optionalDependencies)) {
-      pkg.optionalDependencies[key] = version;
+    removeOutputDirectory(outputDirectory);
+    for (const directoryName of packageDirectoryNames()) stagePackage(directoryName, version);
+    for (const platform of platforms) {
+        const stageDirectory = join(repositoryDirectory, 'dist', 'cli', platform.target);
+        const binaryPath = join(stageDirectory, 'bin', binaryName);
+        if (existsSync(binaryPath)) {
+            verifyBinaryVersion(stageDirectory, version);
+            const packageDirectory = join(outputDirectory, platform.directoryName);
+            copyExecutable(binaryPath, join(packageDirectory, 'bin', binaryName));
+        } else {
+            if (!allowMissing) {
+                throw new Error(
+                    `missing release binary for ${platform.directoryName}: ${binaryPath}`,
+                );
+            }
+        }
     }
-  }
-  fs.writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
+    console.log(`Staged npm packages in ${outputDirectory}`);
 }
 
-function readCargoVersion() {
-  const cargoToml = fs.readFileSync(path.join(root, "Cargo.toml"), "utf8");
-  const version = cargoToml.match(/^version = "([^"]+)"/m)?.[1];
-  if (!version) {
-    throw new Error("Cargo.toml does not contain a package version");
-  }
-  return version;
+function stagePackage(directoryName, version) {
+    const packageDirectory = join(outputDirectory, directoryName);
+    copyDirectory(join(repositoryDirectory, 'npm', directoryName), packageDirectory);
+    const manifestPath = join(packageDirectory, 'package.json');
+    const manifest = packageManifestWithVersion(readJSON(manifestPath), version);
+    assert(manifest.version === version, `${directoryName} must be staged as ${version}`);
+    writeText(manifestPath, formatJSON(manifest));
+}
+
+/**
+ * npm never lets a version be published twice, so a binary left over from an earlier build would
+ * stay wrong until the next release.
+ */
+function verifyBinaryVersion(stageDirectory, version) {
+    const manifest = readJSON(join(stageDirectory, 'manifest.json'));
+    if (manifest.version !== version) {
+        throw new Error(
+            `${stageDirectory} was built as ${manifest.version}, not ${version}: ` +
+                'run build_cli_release.mjs again',
+        );
+    }
 }
