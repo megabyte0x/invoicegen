@@ -6,9 +6,10 @@ import InvoiceCore
 extension AppModel {
     func deleteSelectedInvoice() {
         guard let id = selectedInvoiceID else { return }
-        var candidate = book
-        candidate.invoices.removeAll { $0.id == id }
-        guard persistDeletion(candidate) else { return }
+        let isSaved = saveDeletion { book in
+            book.invoices.removeAll { $0.id == id }
+        }
+        guard isSaved else { return }
 
         if invoiceDraft?.value.id == id {
             discardDraft(.invoice)
@@ -19,15 +20,16 @@ extension AppModel {
 
     func deleteSelectedClient() {
         guard let id = selectedClientID else { return }
-        var candidate = book
-        candidate.clients.removeAll { $0.id == id }
-        for index in candidate.invoices.indices {
-            candidate.invoices[index].unassignClient(id)
+        let isSaved = saveDeletion { book in
+            book.clients.removeAll { $0.id == id }
+            for index in book.invoices.indices {
+                book.invoices[index].unassignClient(id)
+            }
+            for index in book.projects.indices {
+                book.projects[index].unassignClient(id)
+            }
         }
-        for index in candidate.projects.indices {
-            candidate.projects[index].unassignClient(id)
-        }
-        guard persistDeletion(candidate) else { return }
+        guard isSaved else { return }
 
         if clientDraft?.value.id == id {
             discardDraft(.client)
@@ -40,12 +42,13 @@ extension AppModel {
 
     func deleteSelectedProject() {
         guard let id = selectedProjectID else { return }
-        var candidate = book
-        candidate.projects.removeAll { $0.id == id }
-        for index in candidate.invoices.indices {
-            candidate.invoices[index].unassignProject(id)
+        let isSaved = saveDeletion { book in
+            book.projects.removeAll { $0.id == id }
+            for index in book.invoices.indices {
+                book.invoices[index].unassignProject(id)
+            }
         }
-        guard persistDeletion(candidate) else { return }
+        guard isSaved else { return }
 
         if projectDraft?.value.id == id {
             discardDraft(.project)
@@ -56,12 +59,13 @@ extension AppModel {
     }
 
     func deletePaymentAcceptanceDetail(id: UUID) {
-        var candidate = book
-        candidate.paymentAcceptanceDetails.removeAll { $0.id == id }
-        for index in candidate.invoices.indices {
-            candidate.invoices[index].acceptedPaymentDetailIDs.removeAll { $0 == id }
+        let isSaved = saveDeletion { book in
+            book.paymentAcceptanceDetails.removeAll { $0.id == id }
+            for index in book.invoices.indices {
+                book.invoices[index].acceptedPaymentDetailIDs.removeAll { $0 == id }
+            }
         }
-        guard persistDeletion(candidate) else { return }
+        guard isSaved else { return }
 
         invoiceDraft?.updateBaselineAndValue { invoice in
             invoice.acceptedPaymentDetailIDs.removeAll { $0 == id }
@@ -71,9 +75,9 @@ extension AppModel {
         }
     }
 
-    private func persistDeletion(_ candidate: InvoiceBook) -> Bool {
+    private func saveDeletion(_ delete: (inout InvoiceBook) -> Void) -> Bool {
         do {
-            try applyPersistedCandidate(candidate)
+            try saveChange(delete)
             return true
         } catch {
             errorMessage = error.localizedDescription

@@ -8,6 +8,8 @@ public final class LocalInvoiceStore {
     public let url: URL
     private let files: StoreFiles
     private let legacyURL: URL?
+    /// The state of the file that this object read or wrote last.
+    private var identityKnown: FileIdentity?
 
     public init(
         url: URL? = nil,
@@ -31,7 +33,23 @@ public final class LocalInvoiceStore {
     public func load() throws -> InvoiceBook {
         try migrateLegacyStoreIfNeeded()
         guard try files.itemExists(at: url) else { return .empty }
-        return try readBook(from: url)
+        // Look at the file before reading it. If another program replaces it in between, it looks
+        // changed next time, and the other way round the change would go unnoticed.
+        let identity = try files.identity(at: url)
+        let book = try readBook(from: url)
+        identityKnown = identity
+        return book
+    }
+
+    /// Reads the store if another program has written it since this object last read or wrote it,
+    /// and gives `nil` if not. The command line tool can add an invoice while the app is open, and
+    /// a save from the older book would throw that invoice away.
+    ///
+    /// A store that is gone gives `nil` too: the book in memory is then the only one left.
+    public func loadIfChanged() throws -> InvoiceBook? {
+        guard let identity = try files.identity(at: url) else { return nil }
+        guard identity != identityKnown else { return nil }
+        return try load()
     }
 
     public func save(_ book: InvoiceBook) throws {
@@ -45,6 +63,10 @@ public final class LocalInvoiceStore {
             try backUpStore()
         }
         try data.write(to: url, options: [.atomic])
+
+        // The store is saved at this point, so a failure to look at it is not a failure to save.
+        // The file then counts as changed and is read again, which is always safe.
+        identityKnown = try? files.identity(at: url)
     }
 
     /// Writes a copy of the store. The store is read first, so that a damaged one is not handed

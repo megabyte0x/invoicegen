@@ -119,6 +119,104 @@ final class AppModelRobustnessTests: XCTestCase {
         XCTAssertNil(EditorField.clientName.lineItemID)
     }
 
+    /// The app saved the book that it had read at launch. An invoice that the command line tool
+    /// had added since then was gone, without a word.
+    func testInvoicesFromTheCommandLineToolSurviveASave() throws {
+        let url = AppFixtures.temporaryStoreURL()
+        try LocalInvoiceStore(url: url).save(InvoiceBook(invoices: [AppFixtures.invoiceSent()]))
+        let model = AppModel(store: LocalInvoiceStore(url: url))
+        model.beginNewClient()
+
+        try addInvoice(number: "INV-FROM-CLI", to: url)
+        try model.commitClientDraft()
+        XCTAssertEqual(model.book.invoices.map(\.number), ["INV-2026-0001", "INV-FROM-CLI"])
+        XCTAssertEqual(model.book.clients.count, 1)
+
+        try addInvoice(number: "INV-FROM-CLI-2", to: url)
+        model.selectedClientID = model.book.clients.first?.id
+        model.deleteSelectedClient()
+        XCTAssertEqual(model.book.invoices.count, 3)
+        XCTAssertEqual(model.book.clients.count, 0)
+
+        let onDisk = try LocalInvoiceStore(url: url).load()
+        XCTAssertEqual(onDisk.invoices.map(\.number), model.book.invoices.map(\.number))
+    }
+
+    func testANumberThatTheCommandLineToolTookIsAnIssueNextToItsField() throws {
+        let url = AppFixtures.temporaryStoreURL()
+        try LocalInvoiceStore(url: url).save(InvoiceBook())
+        let model = AppModel(store: LocalInvoiceStore(url: url))
+        model.beginNewInvoice()
+        let number = try XCTUnwrap(model.invoiceDraft?.value.number)
+
+        try addInvoice(number: number, to: url)
+
+        XCTAssertEqual(model.submitDraft(.invoice), .rejected([
+            EditorIssue(field: .invoiceNumber, message: "Invoice number must be unique.")
+        ]))
+        XCTAssertEqual(try LocalInvoiceStore(url: url).load().invoices.count, 1)
+    }
+
+    func testPaymentDetailsAddedElsewhereSurviveSavingTheSettings() throws {
+        let url = AppFixtures.temporaryStoreURL()
+        try LocalInvoiceStore(url: url).save(AppFixtures.book())
+        let model = AppModel(store: LocalInvoiceStore(url: url))
+        model.beginEditingSettings()
+        model.settingsDraft?.value.paymentAcceptanceDetails.removeFirst()
+        model.addPaymentAcceptanceDetail(kind: .bankDetails)
+
+        let store = LocalInvoiceStore(url: url)
+        var book = try store.load()
+        book.paymentAcceptanceDetails.append(
+            PaymentAcceptanceDetail(kind: .bankDetails, label: "Elsewhere")
+        )
+        try store.save(book)
+        XCTAssertEqual(model.submitDraft(.settings), .saved)
+
+        let labels = ["USDC wallet", "Bank account", "Elsewhere"]
+        XCTAssertEqual(model.book.paymentAcceptanceDetails.map(\.label), labels)
+        XCTAssertEqual(model.settingsDraft?.value.paymentAcceptanceDetails.map(\.label), labels)
+    }
+
+    /// If someone deletes the store while the app is open, the app has the only copy.
+    func testABookIsNotDroppedBecauseItsFileIsGone() throws {
+        let url = AppFixtures.temporaryStoreURL()
+        try LocalInvoiceStore(url: url).save(InvoiceBook(invoices: [AppFixtures.invoiceSent()]))
+        let model = AppModel(store: LocalInvoiceStore(url: url))
+        try FileManager.default.removeItem(at: url)
+
+        model.beginNewClient()
+        try model.commitClientDraft()
+
+        let onDisk = try LocalInvoiceStore(url: url).load()
+        XCTAssertEqual(onDisk.invoices.count, 1)
+        XCTAssertEqual(onDisk.clients.count, 1)
+    }
+
+    func testAStoreThatWasDamagedMeanwhileIsNotOverwritten() throws {
+        let url = AppFixtures.temporaryStoreURL()
+        try LocalInvoiceStore(url: url).save(InvoiceBook(invoices: [AppFixtures.invoiceSent()]))
+        let model = AppModel(store: LocalInvoiceStore(url: url))
+        try Data("damaged".utf8).write(to: url)
+
+        model.beginNewClient()
+        XCTAssertEqual(model.submitDraft(.client), .notSaved)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "damaged")
+    }
+
+    /// What the command line tool does: read, add, write, with a store object of its own.
+    private func addInvoice(number: String, to url: URL) throws {
+        let store = LocalInvoiceStore(url: url)
+        var book = try store.load()
+        book.invoices.append(Invoice(
+            number: number,
+            issueDate: AppFixtures.timestamp,
+            dueDate: AppFixtures.dateFarFuture
+        ))
+        try store.save(book)
+    }
+
     /// A store inside of a file, where no directory can be made.
     private func unwritableStore() throws -> LocalInvoiceStore {
         let fileURL = AppFixtures.temporaryStoreURL()

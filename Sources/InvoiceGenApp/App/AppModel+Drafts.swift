@@ -91,6 +91,8 @@ extension AppModel {
     }
 
     private func requireNoIssues(for kind: DraftKind) throws {
+        // Whether a number is taken depends on the invoices that are on disk now.
+        try refreshBookIfStoreChanged()
         let issues = submissionIssues(for: kind)
         guard issues.isEmpty else {
             throw EditorCommitError(issues: issues)
@@ -143,9 +145,7 @@ extension AppModel {
         guard var session = invoiceDraft else { return }
         try requireNoIssues(for: .invoice)
 
-        var candidate = book
-        candidate.invoices.replaceOrInsertFirst(session.value)
-        try applyPersistedCandidate(candidate, now: now)
+        try saveChange(now: now) { $0.invoices.replaceOrInsertFirst(session.value) }
         session.markCommitted(try committed(session.value, in: book.invoices))
         invoiceDraft = session
         finishCommit(.invoice)
@@ -201,9 +201,7 @@ extension AppModel {
 
         var client = session.value
         client.updatedAt = now
-        var candidate = book
-        candidate.clients.replaceOrInsertFirst(client)
-        try applyPersistedCandidate(candidate, now: now)
+        try saveChange(now: now) { $0.clients.replaceOrInsertFirst(client) }
         session.markCommitted(try committed(client, in: book.clients))
         clientDraft = session
         finishCommit(.client)
@@ -245,9 +243,7 @@ extension AppModel {
 
         var project = session.value
         project.updatedAt = now
-        var candidate = book
-        candidate.projects.replaceOrInsertFirst(project)
-        try applyPersistedCandidate(candidate, now: now)
+        try saveChange(now: now) { $0.projects.replaceOrInsertFirst(project) }
         session.markCommitted(try committed(project, in: book.projects))
         projectDraft = session
         finishCommit(.project)
@@ -277,10 +273,15 @@ extension AppModel {
         guard var session = settingsDraft else { return }
         try requireNoIssues(for: .settings)
 
-        var candidate = book
-        candidate.businessProfile = session.value.businessProfile
-        candidate.paymentAcceptanceDetails = session.value.paymentAcceptanceDetails
-        try applyPersistedCandidate(candidate, now: now)
+        let detailIDsSeen = Set(session.baseline.paymentAcceptanceDetails.map(\.id))
+        try saveChange(now: now) { book in
+            // The draft holds the whole list. A detail that it never had was added elsewhere.
+            let detailsAdded = book.paymentAcceptanceDetails.filter { detail in
+                !detailIDsSeen.contains(detail.id)
+            }
+            book.businessProfile = session.value.businessProfile
+            book.paymentAcceptanceDetails = session.value.paymentAcceptanceDetails + detailsAdded
+        }
         session.markCommitted(WorkspaceSettingsDraft(book: book))
         settingsDraft = session
         clearTransientEditorInputIssues(for: .settings)

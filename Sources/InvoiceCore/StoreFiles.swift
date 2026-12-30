@@ -1,5 +1,12 @@
 import Foundation
 
+struct FileIdentity: Equatable {
+    var fileNumber: UInt64
+    var sizeBytes: Int64
+    var modificationSeconds: Int64
+    var modificationNanoseconds: Int64
+}
+
 /// The few file operations where the difference between "not there" and "cannot tell", or between
 /// "replaced" and "half replaced", decides whether someone keeps their invoices.
 struct StoreFiles {
@@ -28,6 +35,28 @@ struct StoreFiles {
         }
         guard code == 0 else { throw Self.error(code: code, at: url) }
         return Int64(information.st_size)
+    }
+
+    /// What tells one state of a file from the next, or `nil` when there is no file. Both programs
+    /// replace the store as a whole, which gives it a new number in the file system each time.
+    func identity(at url: URL) throws -> FileIdentity? {
+        var information = stat()
+        let code = try withPath(of: url) { path in
+            stat(path, &information) == 0 ? 0 : errno
+        }
+        switch code {
+        case 0:
+            return FileIdentity(
+                fileNumber: UInt64(information.st_ino),
+                sizeBytes: Int64(information.st_size),
+                modificationSeconds: Int64(information.st_mtimespec.tv_sec),
+                modificationNanoseconds: Int64(information.st_mtimespec.tv_nsec)
+            )
+        case ENOENT, ENOTDIR:
+            return nil
+        default:
+            throw Self.error(code: code, at: url)
+        }
     }
 
     /// Puts a copy of one file in the place of another in a single step.

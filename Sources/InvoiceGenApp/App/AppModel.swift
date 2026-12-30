@@ -91,25 +91,40 @@ final class AppModel: ObservableObject {
 extension AppModel {
     func save(now: Date = Date()) {
         do {
-            try applyPersistedCandidate(book, now: now)
+            try saveChange(now: now) { _ in }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    /// Saves a changed copy of the book and shows it once it is on disk.
-    func applyPersistedCandidate(_ candidate: InvoiceBook, now: Date = Date()) throws {
+    /// Changes a copy of the book, saves it, and shows it once it is on disk.
+    func saveChange(
+        now: Date = Date(),
+        _ change: (inout InvoiceBook) -> Void
+    ) throws {
         guard loadedStoreSuccessfully else {
             throw AppPersistenceError.storeWasNotLoaded
         }
 
-        var candidate = candidate
+        try refreshBookIfStoreChanged()
+        var candidate = book
+        change(&candidate)
         candidate.generateAutomaticInvoices(now: now)
         candidate.refreshInvoiceStatuses(now: now)
         try store.save(candidate)
         book = candidate
         errorMessage = nil
         scheduleAutomaticGenerationCheck(now: now)
+    }
+
+    /// The command line tool may have written the store since the app last did. Every change
+    /// starts from what is on disk now, so that it adds to that work and does not replace it. If
+    /// both changed the same entity, the person in front of the app wins.
+    func refreshBookIfStoreChanged() throws {
+        guard loadedStoreSuccessfully else { return }
+        if let bookOnDisk = try store.loadIfChanged() {
+            book = bookOnDisk
+        }
     }
 }
 
@@ -141,6 +156,7 @@ extension AppModel {
     private func persistAutomaticInvoicesIfNeeded(now: Date) throws {
         guard loadedStoreSuccessfully else { return }
 
+        try refreshBookIfStoreChanged()
         var candidate = book
         let generatedInvoices = candidate.generateAutomaticInvoices(now: now)
         guard !generatedInvoices.isEmpty else { return }
