@@ -1,110 +1,98 @@
+/**
+ * Builds the website from site/ into dist/site. Run it through `pnpm build`, because the home page
+ * is rendered to .site-shell/homepage.html first.
+ */
+
 import react from '@vitejs/plugin-react';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { type Connect, defineConfig, type Plugin } from 'vite';
+import { readSiteVersion } from './script/release_metadata.mjs';
+import {
+    fillPlaceholders,
+    readDateModified,
+    versionPlaceholder,
+} from './script/site_placeholders.mjs';
 
-const root = dirname(fileURLToPath(import.meta.url));
-const version = readReleaseVersion();
-const dateModified = new Date().toISOString().slice(0, 10);
+const homepageShellPath = resolve(import.meta.dirname, '.site-shell/homepage.html');
+const homepageShellMarker = '<!--INVOICEGEN_APP_SHELL-->';
 
-const cleanResourceRoutes = {
-  '/alternatives/invoice-ninja': '/alternatives/invoice-ninja.html',
-  '/alternatives/manta': '/alternatives/manta.html',
-  '/changelog': '/changelog.html',
-  '/cli': '/cli.html',
-  '/docs': '/docs.html',
-  '/docs/backup-restore': '/docs/backup-restore.html',
-  '/docs/local-first-invoicing': '/docs/local-first-invoicing.html',
-  '/launch-kit': '/launch-kit.html',
-  '/offline-invoice-generator-mac': '/offline-invoice-generator-mac.html',
-  '/open-source-invoice-generator': '/open-source-invoice-generator.html',
-  '/privacy': '/privacy.html',
-} as const;
+const version = readSiteVersion();
+const dateModified = readDateModified();
+
+/** Vercel serves /cli from cli.html. This is the same list for the two local servers. */
+const cleanResourceRoutes: ReadonlyMap<string, string> = new Map(
+    [
+        '/alternatives/invoice-ninja',
+        '/alternatives/manta',
+        '/changelog',
+        '/cli',
+        '/docs',
+        '/docs/backup-restore',
+        '/docs/local-first-invoicing',
+        '/launch-kit',
+        '/offline-invoice-generator-mac',
+        '/open-source-invoice-generator',
+        '/privacy',
+    ].map((path) => [path, `${path}.html`]),
+);
 
 export default defineConfig({
-  root: 'site',
-  publicDir: 'public',
-  plugins: [cleanResourceRoutePlugin(), react(), invoicegenHtmlPlaceholders()],
-  define: {
-    __INVOICEGEN_VERSION__: JSON.stringify(version),
-    __INVOICEGEN_DATE_MODIFIED__: JSON.stringify(dateModified),
-  },
-  build: {
-    outDir: '../dist/site',
-    emptyOutDir: true,
-  },
-  server: {
-    host: '127.0.0.1',
-    port: 5173,
-  },
-  preview: {
-    host: '127.0.0.1',
-    port: 4173,
-  },
+    root: 'site',
+    publicDir: 'public',
+    plugins: [cleanResourceRoutePlugin(), react(), homepageShellPlugin()],
+    define: {
+        [versionPlaceholder]: JSON.stringify(version),
+    },
+    build: {
+        outDir: '../dist/site',
+        emptyOutDir: true,
+    },
+    // Both servers answer only this machine.
+    server: {
+        host: '127.0.0.1',
+        port: 5173,
+    },
+    preview: {
+        host: '127.0.0.1',
+        port: 4173,
+    },
 });
 
 function cleanResourceRoutePlugin(): Plugin {
-  const rewrite = (requestUrl: string | undefined): string | undefined => {
-    if (!requestUrl) return requestUrl;
-    const queryIndex = requestUrl.indexOf('?');
-    const path = queryIndex === -1 ? requestUrl : requestUrl.slice(0, queryIndex);
-    const query = queryIndex === -1 ? '' : requestUrl.slice(queryIndex);
-    if (!Object.prototype.hasOwnProperty.call(cleanResourceRoutes, path)) return requestUrl;
-    const route = cleanResourceRoutes[path as keyof typeof cleanResourceRoutes];
-    return `${route}${query}`;
-  };
-
-  return {
-    name: 'invoicegen-clean-resource-routes',
-    configureServer(server) {
-      server.middlewares.use((request, _response, next) => {
-        request.url = rewrite(request.url);
+    const rewriteRequest: Connect.NextHandleFunction = (request, _response, next) => {
+        if (request.url !== undefined) request.url = rewriteURL(request.url);
         next();
-      });
-    },
-    configurePreviewServer(server) {
-      server.middlewares.use((request, _response, next) => {
-        request.url = rewrite(request.url);
-        next();
-      });
-    },
-  };
+    };
+    return {
+        name: 'invoicegen-clean-resource-routes',
+        configureServer(server) {
+            server.middlewares.use(rewriteRequest);
+        },
+        configurePreviewServer(server) {
+            server.middlewares.use(rewriteRequest);
+        },
+    };
 }
 
-function invoicegenHtmlPlaceholders(): Plugin {
-  return {
-    name: 'invoicegen-html-placeholders',
-    transformIndexHtml(html) {
-      const homepageShell = readFileSync(resolve(root, '.site-shell/homepage.html'), 'utf8');
-      return html
-        .replace('<!--INVOICEGEN_APP_SHELL-->', homepageShell)
-        .replaceAll('__INVOICEGEN_VERSION__', version)
-        .replaceAll('__INVOICEGEN_DATE_MODIFIED__', dateModified);
-    },
-  };
+function rewriteURL(url: string): string {
+    const queryIndex = url.indexOf('?');
+    const pathEnd = queryIndex === -1 ? url.length : queryIndex;
+    const route = cleanResourceRoutes.get(url.slice(0, pathEnd));
+    return route === undefined ? url : `${route}${url.slice(pathEnd)}`;
 }
 
-function readReleaseVersion(): string {
-  const cargoTomlPath = resolve(root, 'Cargo.toml');
-  if (existsSync(cargoTomlPath)) {
-    return readCargoVersion(cargoTomlPath);
-  }
-
-  const packageJson = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { version?: string };
-  if (typeof packageJson.version === 'string' && packageJson.version.length > 0) {
-    return packageJson.version;
-  }
-
-  throw new Error('Neither Cargo.toml nor package.json contains a release version');
-}
-
-function readCargoVersion(cargoTomlPath: string): string {
-  const cargoToml = readFileSync(cargoTomlPath, 'utf8');
-  const versionMatch = cargoToml.match(/^version = "([^"]+)"/m);
-  if (!versionMatch) {
-    throw new Error('Cargo.toml does not contain a package version');
-  }
-
-  return versionMatch[1];
+function homepageShellPlugin(): Plugin {
+    return {
+        name: 'invoicegen-html-placeholders',
+        transformIndexHtml(html) {
+            if (!html.includes(homepageShellMarker)) {
+                throw new Error(`site/index.html must contain ${homepageShellMarker}`);
+            }
+            const homepageShell = readFileSync(homepageShellPath, { encoding: 'utf8' });
+            // As a function, because a string here would give a meaning to every $ in the page.
+            const page = html.replace(homepageShellMarker, () => homepageShell);
+            return fillPlaceholders(page, { version, dateModified });
+        },
+    };
 }

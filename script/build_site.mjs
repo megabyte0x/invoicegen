@@ -1,88 +1,46 @@
+/**
+ * Builds the website into dist/site: renders the home page, runs Vite, and fills in the version
+ * and the date on the pages that Vite copies without looking at them.
+ */
+
+import { copyFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { readSiteVersion } from './release_metadata.mjs';
 import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+    TIMEOUT_BUILD_MS,
+    assert,
+    listFiles,
+    readText,
+    repositoryDirectory,
+    runCommand,
+    runMain,
+    writeText,
+} from './shared.mjs';
+import { fillPlaceholders, hasPlaceholder, readDateModified } from './site_placeholders.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const output = resolve(root, "dist/site");
-const skill = resolve(root, "SKILL.md");
-const shellRenderer = resolve(root, "script/render_site_shell.mjs");
-const viteBin = resolve(root, "node_modules/vite/bin/vite.js");
-const dateModified = new Date().toISOString().slice(0, 10);
-const version = readReleaseVersion();
+const outputDirectory = join(repositoryDirectory, 'dist', 'site');
+const vitePath = join(repositoryDirectory, 'node_modules', 'vite', 'bin', 'vite.js');
 
-if (!existsSync(viteBin)) {
-  throw new Error("Vite is not installed. Run `pnpm install` before building the site.");
-}
+await runMain(main);
 
-const shellRender = spawnSync(process.execPath, [shellRenderer], {
-  cwd: root,
-  stdio: "inherit",
-});
-
-if (shellRender.status !== 0) {
-  process.exit(shellRender.status ?? 1);
-}
-
-const viteBuild = spawnSync(process.execPath, [viteBin, "build"], {
-  cwd: root,
-  stdio: "inherit",
-});
-
-if (viteBuild.status !== 0) {
-  process.exit(viteBuild.status ?? 1);
-}
-
-mkdirSync(output, { recursive: true });
-copyFileSync(skill, resolve(output, "SKILL.md"));
-replaceBuiltPlaceholders(output);
-
-console.log(`Built Vite site at ${output}`);
-
-function replaceBuiltPlaceholders(path) {
-  if (!existsSync(path)) return;
-
-  const stat = statSync(path);
-  if (stat.isDirectory()) {
-    for (const entry of readdirSync(path)) {
-      replaceBuiltPlaceholders(resolve(path, entry));
+function main() {
+    if (!existsSync(vitePath)) {
+        throw new Error('Vite is not installed. Run `pnpm install` before building the site.');
     }
-    return;
-  }
+    const version = readSiteVersion();
+    const dateModified = readDateModified();
 
-  if (!/\.(html|xml|txt|md)$/.test(path)) return;
+    const rendererPath = join(repositoryDirectory, 'script', 'render_site_shell.mjs');
+    runCommand(process.execPath, [rendererPath], { timeoutMs: TIMEOUT_BUILD_MS });
+    runCommand(process.execPath, [vitePath, 'build'], { timeoutMs: TIMEOUT_BUILD_MS });
 
-  const source = readFileSync(path, "utf8");
-  writeFileSync(
-    path,
-    source
-      .replaceAll("__INVOICEGEN_DATE_MODIFIED__", dateModified)
-      .replaceAll("__INVOICEGEN_VERSION__", version),
-  );
-}
-
-function readReleaseVersion() {
-  const cargoTomlPath = resolve(root, "Cargo.toml");
-  if (existsSync(cargoTomlPath)) {
-    const cargoToml = readFileSync(cargoTomlPath, "utf8");
-    const versionMatch = cargoToml.match(/^version = "([^"]+)"/m);
-    if (versionMatch) {
-      return versionMatch[1];
+    copyFileSync(join(repositoryDirectory, 'SKILL.md'), join(outputDirectory, 'SKILL.md'));
+    const paths = listFiles(outputDirectory).filter((path) => /\.(html|xml|txt|md)$/.test(path));
+    assert(paths.length > 0, 'the build must produce pages');
+    for (const path of paths) {
+        const text = readText(path);
+        if (hasPlaceholder(text))
+            writeText(path, fillPlaceholders(text, { version, dateModified }));
     }
-  }
-
-  const packageJson = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
-  if (typeof packageJson.version === "string" && packageJson.version.length > 0) {
-    return packageJson.version;
-  }
-
-  throw new Error("Neither Cargo.toml nor package.json contains a release version");
+    console.log(`Built Vite site at ${outputDirectory}`);
 }

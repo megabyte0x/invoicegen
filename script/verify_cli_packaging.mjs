@@ -1,147 +1,208 @@
 #!/usr/bin/env node
-import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
+/**
+ * Checks everything that a release takes from the repository, before anything is built: the
+ * version in every file, the npm packages, the launcher, the formula and the publish workflow.
+ *
+ * It runs in the release workflow without any package installed.
+ */
 
-const root = path.resolve(new URL("..", import.meta.url).pathname);
-const cargoToml = fs.readFileSync(path.join(root, "Cargo.toml"), "utf8");
-const version = cargoToml.match(/^version = "([^"]+)"/m)?.[1];
-assert.ok(version, "Cargo.toml must contain a package version");
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import {
+    binaryName,
+    formulaChecksumPlaceholder,
+    formulaPath,
+    packageManifestPath,
+    packageScope,
+    platforms,
+    readCargoVersion,
+    readVersions,
+    wrapperDirectoryName,
+} from './release_metadata.mjs';
+import {
+    TIMEOUT_QUERY_MS,
+    assert,
+    pathLabel,
+    queryCommand,
+    readJSON,
+    readText,
+    repositoryDirectory,
+    runMain,
+} from './shared.mjs';
 
-const rootPackagePath = path.join(root, "package.json");
-assert.ok(fs.existsSync(rootPackagePath), "missing root package.json");
-const rootPackage = JSON.parse(fs.readFileSync(rootPackagePath, "utf8"));
-assert.equal(
-  rootPackage.version,
-  version,
-  "root package version must match Cargo.toml for Vercel site builds",
-);
+await runMain(main);
 
-const mainPackagePath = path.join(root, "npm", "invoicegen", "package.json");
-assert.ok(fs.existsSync(mainPackagePath), "missing npm/invoicegen/package.json");
-const mainPackage = JSON.parse(fs.readFileSync(mainPackagePath, "utf8"));
-assert.equal(mainPackage.name, "@megabyte0x/invoicegen");
-assert.equal(mainPackage.version, version);
-assert.equal(mainPackage.bin.invoicegen, "bin/invoicegen.js");
-assert.equal(mainPackage.license, "Apache-2.0");
-assert.equal(mainPackage.homepage, "https://invoicegen.megabyte.sh/cli");
-assert.equal(mainPackage.publishConfig?.access, "public");
-assert.ok(
-  mainPackage.keywords.includes("invoice"),
-  "main package should be discoverable by invoice keyword",
-);
-assert.deepEqual(mainPackage.repository, {
-  type: "git",
-  url: "git+ssh://git@github.com/megabyte0x/invoicegen.git",
-});
-assert.deepEqual(mainPackage.files, ["bin/", "README.md"]);
-
-const wrapperPath = path.join(root, "npm", "invoicegen", "bin", "invoicegen.js");
-assert.ok(fs.existsSync(wrapperPath), "missing npm CLI wrapper");
-const wrapper = fs.readFileSync(wrapperPath, "utf8");
-assert.ok(wrapper.startsWith("#!/usr/bin/env node"), "wrapper must be executable by npm");
-assert.ok(wrapper.includes("spawnSync"), "wrapper must delegate to the native binary");
-
-const npmReadmePath = path.join(root, "npm", "invoicegen", "README.md");
-assert.ok(fs.existsSync(npmReadmePath), "missing npm package README");
-const npmReadme = fs.readFileSync(npmReadmePath, "utf8");
-assert.ok(npmReadme.includes("npm install -g @megabyte0x/invoicegen"));
-assert.ok(npmReadme.includes("invoicegen --help"));
-
-const platforms = [
-  ["darwin-arm64", "darwin", "arm64", "invoicegen-rs"],
-  ["darwin-x64", "darwin", "x64", "invoicegen-rs"],
-  ["linux-arm64", "linux", "arm64", "invoicegen-rs"],
-  ["linux-x64", "linux", "x64", "invoicegen-rs"],
-];
-for (const [suffix, os, cpu, binaryName] of platforms) {
-  const packagePath = path.join(root, "npm", `invoicegen-${suffix}`, "package.json");
-  assert.ok(fs.existsSync(packagePath), `missing package manifest for ${suffix}`);
-  const pkg = JSON.parse(fs.readFileSync(packagePath, "utf8"));
-  assert.equal(pkg.name, `@megabyte0x/invoicegen-${suffix}`);
-  assert.equal(pkg.version, version);
-  assert.equal(pkg.license, "Apache-2.0");
-  assert.deepEqual(pkg.os, [os]);
-  assert.deepEqual(pkg.cpu, [cpu]);
-  assert.deepEqual(pkg.files, [`bin/${binaryName}`]);
-  assert.equal(pkg.publishConfig?.access, "public");
-  assert.deepEqual(
-    pkg.repository,
-    {
-      type: "git",
-      url: "git+ssh://git@github.com/megabyte0x/invoicegen.git",
-    },
-    `${pkg.name} must declare the GitHub repository for npm trusted publishing`,
-  );
-  assert.equal(
-    mainPackage.optionalDependencies[pkg.name],
-    version,
-    `main package must optionally depend on ${pkg.name}`,
-  );
+function main() {
+    const version = readCargoVersion();
+    verifyVersionsAgree(version);
+    verifyTag(version);
+    verifyWrapperPackage();
+    for (const platform of platforms) verifyPlatformPackage(platform);
+    verifyLauncher();
+    verifyFormula(version);
+    verifySiteSources();
+    verifySiteVersionFallback(version);
+    verifyPublishWorkflow();
+    verifyPublishScript();
+    console.log('CLI packaging metadata is ready.');
 }
 
-const formulaPath = path.join(root, "Formula", "invoicegen.rb");
-assert.ok(fs.existsSync(formulaPath), "missing Homebrew formula template");
-const formula = fs.readFileSync(formulaPath, "utf8");
-assert.ok(formula.includes("class Invoicegen < Formula"));
-assert.ok(formula.includes("depends_on \"rust\" => :build"));
-assert.ok(formula.includes("system \"cargo\", \"install\""));
+/** Lists every file that is wrong at once, so that one run shows all the work that is left. */
+function verifyVersionsAgree(version) {
+    const disagreements = readVersions()
+        .filter((entry) => entry.version !== version)
+        .map((entry) => `  ${pathLabel(entry.path)} ${entry.field}: ${entry.version}`);
+    if (disagreements.length > 0) {
+        throw new Error(
+            `Cargo.toml has version ${version}, and these do not:\n${disagreements.join('\n')}\n` +
+                'Set all of them with: node script/set_version.mjs <version>',
+        );
+    }
+}
 
-const sitePath = path.join(root, "site", "index.html");
-assert.ok(fs.existsSync(sitePath), "missing static site index");
-const site = fs.readFileSync(sitePath, "utf8");
-assert.ok(site.includes("__INVOICEGEN_VERSION__"), "site should derive release version during build");
-assert.ok(!site.includes("v0.1.5"), "site must not hardcode an old release version");
-assert.ok(!/discounts?/i.test(site), "site must not claim discount support until the product model supports it");
+/** A tag that does not match would publish this version's code under another version's name. */
+function verifyTag(version) {
+    if (process.env.GITHUB_REF_TYPE !== 'tag') return;
+    const tag = process.env.GITHUB_REF_NAME;
+    if (tag !== `v${version}`) {
+        throw new Error(`the tag is ${tag}, but the version in the repository is ${version}`);
+    }
+}
 
-const buildSitePath = path.join(root, "script", "build_site.mjs");
-assert.ok(fs.existsSync(buildSitePath), "missing static site build script");
-const viteConfigPath = path.join(root, "vite.config.ts");
-assert.ok(fs.existsSync(viteConfigPath), "missing Vite config");
-const viteConfig = fs.readFileSync(viteConfigPath, "utf8");
-assert.ok(
-  viteConfig.includes("Cargo.toml") && viteConfig.includes("package.json"),
-  "site build must fall back to package.json when Cargo.toml is excluded from Vercel",
-);
+function verifyWrapperPackage() {
+    const manifest = readJSON(packageManifestPath(wrapperDirectoryName));
+    verifyCommonFields(manifest, wrapperDirectoryName);
+    assert(manifest.bin?.invoicegen === 'bin/invoicegen.js', 'the wrapper must install invoicegen');
+    assert(
+        manifest.homepage === 'https://invoicegen.megabyte.sh/cli',
+        'the wrapper must link to the page about the command line tool',
+    );
+    assert(
+        manifest.keywords?.includes('invoice') === true,
+        'the wrapper should be found by the keyword invoice',
+    );
+    assertEqual(manifest.files, ['bin/', 'README.md'], 'the files of the wrapper');
+    assertEqual(
+        Object.keys(manifest.optionalDependencies ?? {}).sort(),
+        platforms.map((platform) => `${packageScope}/${platform.directoryName}`).sort(),
+        'the platform packages of the wrapper',
+    );
 
-const releaseWorkflowPath = path.join(root, ".github", "workflows", "publish.yml");
-assert.ok(fs.existsSync(releaseWorkflowPath), "missing CLI release workflow");
-const releaseWorkflow = fs.readFileSync(releaseWorkflowPath, "utf8");
-assert.ok(releaseWorkflow.includes("id-token: write"), "workflow must support npm trusted publishing");
-assert.ok(releaseWorkflow.includes("actions/setup-node@v6"), "workflow must set up a trusted-publishing capable npm");
-assert.ok(releaseWorkflow.includes("node-version: \"24\""), "workflow must use Node 24 for npm trusted publishing");
-assert.ok(releaseWorkflow.includes("NPM_CONFIG_PROVENANCE"), "workflow must publish npm packages with provenance");
-assert.ok(
-  !releaseWorkflow.includes("NODE_AUTH_TOKEN"),
-  "workflow must use npm trusted publishing instead of NODE_AUTH_TOKEN",
-);
-assert.ok(
-  !releaseWorkflow.includes("NPM_TOKEN"),
-  "workflow must not use the legacy NPM_TOKEN publish path",
-);
-assert.ok(
-  !releaseWorkflow.includes("//registry.npmjs.org/:_authToken"),
-  "workflow must not write npm token auth to .npmrc",
-);
-assert.ok(releaseWorkflow.includes("HOMEBREW_TAP_TOKEN"), "workflow must support Homebrew tap token");
-assert.ok(
-  releaseWorkflow.includes("node script/publish_npm_packages.mjs"),
-  "workflow must use the idempotent npm publish script",
-);
-assert.ok(
-  releaseWorkflow.includes("npm_publish_dry_run"),
-  "workflow must expose a manual npm publish dry-run gate",
-);
-assert.ok(
-  releaseWorkflow.includes("NPM_PUBLISH_DRY_RUN"),
-  "workflow must pass dry-run mode to the npm publish script",
-);
+    const readme = readText(join(repositoryDirectory, 'npm', wrapperDirectoryName, 'README.md'));
+    for (const command of ['npm install -g @megabyte0x/invoicegen', 'invoicegen --help']) {
+        assert(readme.includes(command), `the npm README must show: ${command}`);
+    }
+}
 
-const npmPublishScriptPath = path.join(root, "script", "publish_npm_packages.mjs");
-assert.ok(fs.existsSync(npmPublishScriptPath), "missing idempotent npm publish script");
-const npmPublishScript = fs.readFileSync(npmPublishScriptPath, "utf8");
-assert.ok(npmPublishScript.includes("npm view"), "publish script must skip already-published versions");
-assert.ok(npmPublishScript.includes("NPM_PUBLISH_DRY_RUN"), "publish script must support dry-run verification");
-assert.ok(!npmPublishScript.includes("_authToken"), "publish script must not write token auth");
+function verifyPlatformPackage({ directoryName, os, cpu }) {
+    const manifest = readJSON(packageManifestPath(directoryName));
+    verifyCommonFields(manifest, directoryName);
+    assertEqual(manifest.os, [os], `the operating system of ${directoryName}`);
+    assertEqual(manifest.cpu, [cpu], `the processor of ${directoryName}`);
+    assertEqual(manifest.files, [`bin/${binaryName}`], `the files of ${directoryName}`);
+}
 
-console.log("CLI packaging metadata is ready.");
+function verifyCommonFields(manifest, directoryName) {
+    const name = `${packageScope}/${directoryName}`;
+    assert(manifest.name === name, `${directoryName} must be named ${name}`);
+    assert(manifest.license === 'Apache-2.0', `${name} must have the license Apache-2.0`);
+    assert(manifest.publishConfig?.access === 'public', `${name} must be a public package`);
+    // npm trusted publishing compares this field with the repository that the workflow runs in.
+    assertEqual(
+        manifest.repository,
+        { type: 'git', url: 'git+ssh://git@github.com/megabyte0x/invoicegen.git' },
+        `the repository of ${name}`,
+    );
+}
+
+function verifyLauncher() {
+    const launcher = readText(join(repositoryDirectory, 'npm/invoicegen/bin/invoicegen.js'));
+    assert(launcher.startsWith('#!/usr/bin/env node'), 'npm must be able to run the launcher');
+    assert(launcher.includes('spawnSync'), 'the launcher must start the native binary');
+}
+
+function verifyFormula(version) {
+    const formula = readText(formulaPath);
+    for (const text of [
+        'class Invoicegen < Formula',
+        'depends_on "rust" => :build',
+        'system "cargo", "install"',
+        `/archive/refs/tags/v${version}.tar.gz"`,
+        // A real checksum here would be of some earlier tag, and rendering would keep it.
+        `sha256 "${formulaChecksumPlaceholder}"`,
+    ]) {
+        assert(formula.includes(text), `the formula must contain: ${text}`);
+    }
+}
+
+function verifySiteSources() {
+    const page = readText(join(repositoryDirectory, 'site', 'index.html'));
+    assert(
+        page.includes('__INVOICEGEN_VERSION__'),
+        'the site must take its version from the build',
+    );
+    assert(!/\bv\d+\.\d+\.\d+/.test(page), 'the site must not name a release version itself');
+    assert(!/discounts?/i.test(page), 'the site must not promise discounts, which do not exist');
+    const configuration = readText(join(repositoryDirectory, 'vite.config.ts'));
+    assert(configuration.includes('readSiteVersion()'), 'Vite must read the version of the site');
+}
+
+/** Vercel can leave the Rust sources out of a deployment, and the site must still build there. */
+function verifySiteVersionFallback(version) {
+    const directory = mkdtempSync(join(tmpdir(), 'invoicegen-site-version-'));
+    try {
+        mkdirSync(join(directory, 'script'));
+        for (const path of ['package.json', 'script/shared.mjs', 'script/release_metadata.mjs']) {
+            copyFileSync(join(repositoryDirectory, path), join(directory, path));
+        }
+        const modulePath = join(directory, 'script', 'release_metadata.mjs');
+        const program =
+            'const { pathToFileURL } = await import("node:url");' +
+            'const metadata = await import(pathToFileURL(process.argv[1]));' +
+            'process.stdout.write(metadata.readSiteVersion());';
+        const { status, stdout, stderr } = queryCommand(
+            process.execPath,
+            ['--input-type=module', '--eval', program, modulePath],
+            { timeoutMs: TIMEOUT_QUERY_MS },
+        );
+        assert(status === 0, `the site must build without Cargo.toml: ${stderr}`);
+        assert(stdout === version, `without Cargo.toml the site shows ${stdout}`);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+}
+
+function verifyPublishWorkflow() {
+    const path = join(repositoryDirectory, '.github', 'workflows', 'publish.yml');
+    const workflow = readText(path);
+    for (const [text, reason] of [
+        ['id-token: write', 'npm trusted publishing needs an identity token'],
+        ['actions/setup-node@v6', 'npm trusted publishing needs a recent npm'],
+        ['node-version: "24"', 'npm trusted publishing needs Node 24'],
+        ['NPM_CONFIG_PROVENANCE', 'packages are published with provenance'],
+        ['HOMEBREW_TAP_TOKEN', 'the workflow updates the Homebrew tap'],
+        ['node script/publish_npm_packages.mjs', 'the publish script can be run again safely'],
+        ['npm_publish_dry_run', 'a person can start a dry run'],
+        ['NPM_PUBLISH_DRY_RUN', 'the publish script must know that it is a dry run'],
+    ]) {
+        assert(workflow.includes(text), `publish.yml must contain ${text}: ${reason}`);
+    }
+    // Trusted publishing replaces every long-lived token.
+    for (const text of ['NODE_AUTH_TOKEN', 'NPM_TOKEN', '//registry.npmjs.org/:_authToken']) {
+        assert(!workflow.includes(text), `publish.yml must not contain ${text}`);
+    }
+}
+
+function verifyPublishScript() {
+    const script = readText(join(repositoryDirectory, 'script', 'publish_npm_packages.mjs'));
+    assert(script.includes('npm view'), 'the publish script must skip a published version');
+    assert(script.includes('NPM_PUBLISH_DRY_RUN'), 'the publish script must support a dry run');
+    assert(!script.includes('_authToken'), 'the publish script must not write a token');
+}
+
+function assertEqual(actual, expected, label) {
+    const message = `${label} must be ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
+    assert(isDeepStrictEqual(actual, expected), message);
+}

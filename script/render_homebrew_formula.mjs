@@ -1,31 +1,47 @@
 #!/usr/bin/env node
-import fs from "node:fs";
-import path from "node:path";
+/**
+ * Writes the Homebrew formula of a release to dist/homebrew, for the tap repository.
+ *
+ * Formula/invoicegen.rb is a template. The checksum of a tag's source archive is known only once
+ * the tag exists, and by then the archive already contains the template, so the checksum can never
+ * be in it. The workflow computes it and passes it in INVOICEGEN_SOURCE_SHA256.
+ */
 
-const root = path.resolve(new URL("..", import.meta.url).pathname);
-const version = process.env.INVOICEGEN_VERSION ?? readCargoVersion();
-const sourceSha256 = process.env.INVOICEGEN_SOURCE_SHA256;
-if (!sourceSha256) {
-  throw new Error("INVOICEGEN_SOURCE_SHA256 is required");
+import { join } from 'node:path';
+import {
+    formulaChecksumPlaceholder,
+    formulaPath,
+    readReleaseVersion,
+} from './release_metadata.mjs';
+import { assert, readText, repositoryDirectory, runMain, writeText } from './shared.mjs';
+
+await runMain(main);
+
+function main() {
+    const version = readReleaseVersion();
+    const sha256 = readSourceChecksum();
+
+    const template = readText(formulaPath);
+    assert(
+        template.includes(formulaChecksumPlaceholder),
+        `the formula template must contain ${formulaChecksumPlaceholder}`,
+    );
+    const formula = template
+        .replaceAll(/v\d+\.\d+\.\d+/g, `v${version}`)
+        .replaceAll(formulaChecksumPlaceholder, sha256);
+    assert(formula.includes(`/v${version}.tar.gz"`), `the formula must download v${version}`);
+    assert(formula.includes(`sha256 "${sha256}"`), 'the formula must contain the checksum');
+
+    const outputPath = join(repositoryDirectory, 'dist', 'homebrew', 'invoicegen.rb');
+    writeText(outputPath, formula);
+    console.log(`Rendered ${outputPath}`);
 }
 
-const templatePath = path.join(root, "Formula", "invoicegen.rb");
-const outDir = path.join(root, "dist", "homebrew");
-fs.mkdirSync(outDir, { recursive: true });
-
-const rendered = fs
-  .readFileSync(templatePath, "utf8")
-  .replace(/v\d+\.\d+\.\d+/g, `v${version}`)
-  .replaceAll("REPLACE_WITH_SOURCE_TARBALL_SHA256", sourceSha256);
-const outPath = path.join(outDir, "invoicegen.rb");
-fs.writeFileSync(outPath, rendered);
-console.log(`Rendered ${outPath}`);
-
-function readCargoVersion() {
-  const cargoToml = fs.readFileSync(path.join(root, "Cargo.toml"), "utf8");
-  const version = cargoToml.match(/^version = "([^"]+)"/m)?.[1];
-  if (!version) {
-    throw new Error("Cargo.toml does not contain a package version");
-  }
-  return version;
+function readSourceChecksum() {
+    const sha256 = process.env.INVOICEGEN_SOURCE_SHA256;
+    if (!sha256) throw new Error('INVOICEGEN_SOURCE_SHA256 is required');
+    if (!/^[0-9a-f]{64}$/.test(sha256)) {
+        throw new Error('INVOICEGEN_SOURCE_SHA256 must be 64 lowercase hexadecimal digits');
+    }
+    return sha256;
 }

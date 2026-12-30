@@ -15,7 +15,9 @@
     "build:cli-release": "node script/build_cli_release.mjs",
     "stage:npm-cli": "node script/stage_npm_packages.mjs",
     "render:homebrew-cli": "node script/render_homebrew_formula.mjs",
-    "test:cli-packaging": "node script/verify_cli_packaging.mjs"
+    "test:cli-packaging": "node script/verify_cli_packaging.mjs",
+    "set:version": "node script/set_version.mjs",
+    "release:notes": "node script/release_notes.mjs"
   },
   "dependencies": {
     "@vercel/analytics": "2.0.1",

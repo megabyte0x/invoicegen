@@ -1,75 +1,95 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { spawnSync } from "node:child_process";
+/**
+ * Builds the command line tool and packs it for a release:
+ *
+ *   dist/cli/<target>/bin/invoicegen-rs
+ *   dist/cli/<target>/manifest.json
+ *   dist/cli/invoicegen-rs-<version>-<target>.tar.gz, and the same name with .sha256
+ *
+ * CARGO_BUILD_TARGET chooses the target, which is this machine when it is not set.
+ */
 
-const root = path.resolve(new URL("..", import.meta.url).pathname);
-const version = process.env.INVOICEGEN_VERSION ?? readCargoVersion();
-const target = process.env.CARGO_BUILD_TARGET || rustHostTriple();
-const binaryName = target.includes("windows") ? "invoicegen-rs.exe" : "invoicegen-rs";
-const distDir = path.join(root, "dist", "cli", target);
-const stagedBinDir = path.join(distDir, "bin");
-const releaseArgs = ["build", "--release"];
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { binaryName, readReleaseVersion } from './release_metadata.mjs';
+import {
+    TIMEOUT_BUILD_MS,
+    TIMEOUT_QUERY_MS,
+    assert,
+    copyExecutable,
+    formatJSON,
+    queryCommand,
+    readBytes,
+    removeOutputDirectory,
+    repositoryDirectory,
+    runCommand,
+    runMain,
+    writeText,
+} from './shared.mjs';
 
-if (process.env.CARGO_BUILD_TARGET) {
-  releaseArgs.push("--target", target);
+const outputDirectory = join(repositoryDirectory, 'dist', 'cli');
+
+await runMain(main);
+
+function main() {
+    const version = readReleaseVersion();
+    // An empty value means the same to Cargo as no value.
+    const targetRequested = process.env.CARGO_BUILD_TARGET || null;
+    const target = targetRequested ?? readHostTarget();
+    assertTarget(target);
+
+    const binaryPath = buildBinary(targetRequested);
+    const stageDirectory = join(outputDirectory, target);
+    const binaryDirectory = join(stageDirectory, 'bin');
+    removeOutputDirectory(stageDirectory);
+    copyExecutable(binaryPath, join(binaryDirectory, binaryName));
+
+    const archiveName = `${binaryName}-${version}-${target}.tar.gz`;
+    const archivePath = join(outputDirectory, archiveName);
+    const sha256 = packArchive(archivePath, binaryDirectory);
+    writeText(`${archivePath}.sha256`, `${sha256}  ${archiveName}\n`);
+    const manifest = { version, target, binaryName, archiveName, sha256 };
+    writeText(join(stageDirectory, 'manifest.json'), formatJSON(manifest));
+    console.log(`Built ${archivePath}`);
 }
 
-run("cargo", releaseArgs);
-fs.rmSync(distDir, { recursive: true, force: true });
-fs.mkdirSync(stagedBinDir, { recursive: true });
-
-const binaryPath = process.env.CARGO_BUILD_TARGET
-  ? path.join(root, "target", target, "release", binaryName)
-  : path.join(root, "target", "release", binaryName);
-const stagedBinaryPath = path.join(stagedBinDir, binaryName);
-fs.copyFileSync(binaryPath, stagedBinaryPath);
-fs.chmodSync(stagedBinaryPath, 0o755);
-
-const archiveName = `invoicegen-rs-${version}-${target}.tar.gz`;
-const archivePath = path.join(root, "dist", "cli", archiveName);
-run("tar", ["-czf", archivePath, "-C", stagedBinDir, binaryName]);
-
-const sha256 = createHash("sha256").update(fs.readFileSync(archivePath)).digest("hex");
-fs.writeFileSync(`${archivePath}.sha256`, `${sha256}  ${archiveName}\n`);
-fs.writeFileSync(
-  path.join(distDir, "manifest.json"),
-  `${JSON.stringify({ version, target, binaryName, archiveName, sha256 }, null, 2)}\n`,
-);
-
-console.log(`Built ${archivePath}`);
-
-function readCargoVersion() {
-  const cargoToml = fs.readFileSync(path.join(root, "Cargo.toml"), "utf8");
-  const version = cargoToml.match(/^version = "([^"]+)"/m)?.[1];
-  if (!version) {
-    throw new Error("Cargo.toml does not contain a package version");
-  }
-  return version;
+/** The target becomes part of file names, so it must not be able to leave the directory. */
+function assertTarget(target) {
+    if (!/^[a-z0-9_]+(-[a-z0-9_]+)+$/.test(target)) {
+        throw new Error(`not a Rust target: ${JSON.stringify(target)}`);
+    }
 }
 
-function rustHostTriple() {
-  const result = spawnSync("rustc", ["-vV"], { encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(result.stderr || "failed to detect rust host target");
-  }
-  const host = result.stdout.match(/^host: (.+)$/m)?.[1];
-  if (!host) {
-    throw new Error("failed to parse rustc host target");
-  }
-  return host;
+function readHostTarget() {
+    const result = queryCommand('rustc', ['--version', '--verbose'], {
+        timeoutMs: TIMEOUT_QUERY_MS,
+    });
+    if (result.status !== 0) {
+        throw new Error(result.stderr.trim() || 'rustc did not say what this machine is');
+    }
+    const target = result.stdout.match(/^host: (.+)$/m)?.[1];
+    assert(target !== undefined, 'the output of rustc must have a line that starts with host:');
+    return target;
 }
 
-function run(command, args) {
-  const result = spawnSync(command, args, {
-    cwd: root,
-    stdio: "inherit",
-    shell: process.platform === "win32",
-    windowsHide: true,
-  });
-  if (result.status !== 0) {
-    const code = result.status ?? result.signal ?? "unknown";
-    throw new Error(`${command} ${args.join(" ")} failed with ${code}`);
-  }
+function buildBinary(targetRequested) {
+    const cargoArguments = ['build', '--release'];
+    const directories = [repositoryDirectory, 'target'];
+    if (targetRequested !== null) {
+        cargoArguments.push('--target', targetRequested);
+        directories.push(targetRequested);
+    }
+    runCommand('cargo', cargoArguments, { timeoutMs: TIMEOUT_BUILD_MS });
+    return join(...directories, 'release', binaryName);
+}
+
+function packArchive(archivePath, binaryDirectory) {
+    // The tar of macOS has only the short form of these options.
+    const tarArguments = ['-czf', archivePath, '-C', binaryDirectory, binaryName];
+    runCommand('tar', tarArguments, { timeoutMs: TIMEOUT_QUERY_MS });
+    const archive = readBytes(archivePath);
+    assert(archive.length > 0, 'the archive must not be empty');
+    const sha256 = createHash('sha256').update(archive).digest('hex');
+    assert(sha256.length === 64, 'a SHA-256 checksum has 64 digits');
+    return sha256;
 }
