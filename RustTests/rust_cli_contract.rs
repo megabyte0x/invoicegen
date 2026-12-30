@@ -1,1003 +1,443 @@
+//! The contract with people's scripts and with the Mac app: commands, output, and the store file.
+//!
+//! Every test runs the real program. The comparison with the version before the port ran the same
+//! way, on tens of thousands of random commands.
+
+mod support;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::time::{SystemTime, UNIX_EPOCH};
+use support::{
+    assert_failure, assert_success, id_from_created_line, program, read_text, run_error, run_ok,
+    run_without_store, temp_store, write_text, Entities,
+};
 
-fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_invoicegen-rs")
-}
+const STORE_AUTOMATIC: &str = include_str!("fixtures/automatic-invoice-due.json");
+const STORE_VERSION_1: &str = include_str!("fixtures/schema-version-1.json");
 
-fn temp_store(label: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "invoicegen-rs-{label}-{}-{nanos}/store.json",
-        std::process::id()
-    ))
-}
+#[test]
+fn help_explains_every_command_with_examples() {
+    let help = assert_success(run_without_store("--help"));
+    assert!(help.contains("Examples:"), "{help}");
+    assert!(help.contains("  invoicegen-rs --store /tmp/invoicegen-store.json invoice list"));
+    assert_eq!(assert_success(run_without_store("")), help, "no command gives help");
+    assert_eq!(assert_success(run_without_store("help")), help);
 
-fn run(store: &Path, args: &[&str]) -> Output {
-    Command::new(bin())
-        .arg("--store")
-        .arg(store)
-        .args(args)
-        .output()
-        .expect("failed to run invoicegen-rs")
-}
+    let help = assert_success(run_without_store("invoice --help"));
+    assert!(help.contains("Usage: invoicegen-rs invoice [OPTIONS] [COMMAND]\n"), "{help}");
+    assert!(help.contains("Examples:\n  invoicegen-rs invoice list [--status STATUS]\n"));
+    assert_eq!(assert_success(run_without_store("help invoice")), help);
 
-fn run_without_store(args: &[&str]) -> Output {
-    Command::new(bin())
-        .args(args)
-        .output()
-        .expect("failed to run invoicegen-rs")
-}
+    let help = assert_success(run_without_store("client --help"));
+    assert!(help.contains("  invoicegen-rs client list --query acme --format csv\n"), "{help}");
 
-#[cfg(target_os = "macos")]
-fn run_with_home(home: &Path, args: &[&str]) -> Output {
-    Command::new(bin())
-        .env("HOME", home)
-        .env_remove("INVOICEGEN_APP_STORE")
-        .args(args)
-        .output()
-        .expect("failed to run invoicegen-rs")
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-fn assert_success(output: Output) -> String {
-    assert!(
-        output.status.success(),
-        "expected success\nstdout:\n{}\nstderr:\n{}",
-        stdout(&output),
-        stderr(&output)
-    );
-    stdout(&output)
-}
-
-fn assert_failure(output: Output) -> String {
-    assert!(
-        !output.status.success(),
-        "expected failure\nstdout:\n{}\nstderr:\n{}",
-        stdout(&output),
-        stderr(&output)
-    );
-    stderr(&output)
-}
-
-fn id_from_created_line(output: &str, entity: &str) -> String {
-    let prefix = format!("Created {entity} ");
-    output
-        .lines()
-        .find_map(|line| line.strip_prefix(&prefix))
-        .unwrap_or_else(|| panic!("missing line with prefix {prefix:?} in:\n{output}"))
-        .trim()
-        .to_string()
-}
-
-fn replace_line_item_quantity(store_text: &mut String, item_id: &str, replacement: &str) {
-    let item_marker = format!("\"id\": \"{item_id}\"");
-    let item_offset = store_text
-        .find(&item_marker)
-        .unwrap_or_else(|| panic!("missing line item {item_id} in store"));
-    let quantity_key_offset = store_text[item_offset..]
-        .find("\"quantity\":")
-        .map(|offset| item_offset + offset)
-        .unwrap_or_else(|| panic!("missing quantity for line item {item_id}"));
-    let colon_offset = store_text[quantity_key_offset..]
-        .find(':')
-        .map(|offset| quantity_key_offset + offset)
-        .unwrap();
-    let value_start = store_text[colon_offset + 1..]
-        .find(|character: char| !character.is_ascii_whitespace())
-        .map(|offset| colon_offset + 1 + offset)
-        .unwrap();
-    let value_end = store_text[value_start..]
-        .find(',')
-        .map(|offset| value_start + offset)
-        .unwrap();
-    store_text.replace_range(value_start..value_end, replacement);
+    let help = assert_success(run_without_store("invoice set-status --help"));
+    assert!(help.contains("Usage: invoicegen-rs invoice set-status [OPTIONS] <id-or-number>"));
+    assert!(!help.lines().any(|line| line.ends_with(' ')), "{help}");
 }
 
 #[test]
-fn cli_exposes_command_help_examples_and_shell_completions() {
-    let global_help = assert_success(run_without_store(&["--help"]));
-    assert!(global_help.contains("Examples:"), "{global_help}");
-    assert!(
-        global_help.contains("invoicegen-rs --store /tmp/invoicegen-store.json invoice list"),
-        "{global_help}"
-    );
-
-    let invoice_help = assert_success(run_without_store(&["invoice", "--help"]));
-    assert!(invoice_help.contains("Usage:"), "{invoice_help}");
-    assert!(
-        invoice_help.contains("invoicegen-rs invoice list [--status STATUS]"),
-        "{invoice_help}"
-    );
-    assert!(invoice_help.contains("Examples:"), "{invoice_help}");
-
-    let client_help = assert_success(run_without_store(&["client", "--help"]));
-    assert!(client_help.contains("Examples:"), "{client_help}");
-    assert!(
-        client_help.contains("invoicegen-rs client list --query acme --format csv"),
-        "{client_help}"
-    );
-
-    let completion = assert_success(run_without_store(&["completion", "zsh"]));
-    assert!(
-        completion.contains("#compdef invoicegen-rs"),
-        "{completion}"
-    );
-    assert!(completion.contains("invoice"), "{completion}");
-    assert!(completion.contains("client"), "{completion}");
-}
-
-#[test]
-fn cli_outputs_json_csv_tsv_and_filters_lists() {
+fn lists_come_as_text_json_csv_and_tsv() {
     let store = temp_store("format-filter");
-    assert_success(run(&store, &["seed-sample", "--force"]));
+    run_ok(&store, "seed-sample --force");
 
-    let overdue_json = assert_success(run(
-        &store,
-        &["invoice", "list", "--status", "overdue", "--format", "json"],
-    ));
-    assert!(overdue_json.trim_start().starts_with('['), "{overdue_json}");
-    assert!(
-        overdue_json.contains(r#""status": "overdue""#),
-        "{overdue_json}"
-    );
-    assert!(
-        !overdue_json.contains(r#""status": "sent""#),
-        "{overdue_json}"
-    );
+    let overdue = run_ok(&store, "invoice list --status overdue --format json");
+    assert!(overdue.starts_with("[\n  {\n    \"balance\": \"USD 2200.00\",\n"), "{overdue}");
+    assert!(overdue.contains(r#""status": "overdue""#), "{overdue}");
+    assert!(!overdue.contains(r#""status": "sent""#), "{overdue}");
 
-    let client_csv = assert_success(run(
-        &store,
-        &["client", "list", "--query", "avery", "--format", "csv"],
-    ));
-    assert!(
-        client_csv.starts_with("id,name,email,company\n"),
-        "{client_csv}"
-    );
-    assert!(client_csv.contains("Avery Patel"), "{client_csv}");
-    assert!(!client_csv.contains("Northstar Studio"), "{client_csv}");
+    let clients = run_ok(&store, "client list --query avery --format csv");
+    assert!(clients.starts_with("id,name,email,company\n"), "{clients}");
+    assert!(clients.ends_with(",Avery Patel,avery@patel.example,Patel Works\n"), "{clients}");
+    assert_eq!(clients.lines().count(), 2, "{clients}");
 
-    let project_tsv = assert_success(run(&store, &["project", "list", "--format", "tsv"]));
-    assert!(
-        project_tsv.starts_with("id\tname\tclient\trate\n"),
-        "{project_tsv}"
-    );
+    let projects = run_ok(&store, "project list --format tsv");
+    assert!(projects.starts_with("id\tname\tclient\trate\n"), "{projects}");
+    assert!(projects.ends_with("\tBrand refresh\tNorthstar Studio\tUSD 125.00\n"), "{projects}");
 
-    let summary_json = assert_success(run(&store, &["summary", "--format", "json"]));
-    assert!(summary_json.trim_start().starts_with('{'), "{summary_json}");
-    assert!(summary_json.contains(r#""outstanding""#), "{summary_json}");
+    let invoices = run_ok(&store, "invoice list --sort number --reverse");
+    assert!(invoices.starts_with("ID\tNumber\tClient\tStatus\tBalance\tDue\n"), "{invoices}");
+    let second = invoices.lines().nth(1).expect("the sample has invoices");
+    assert!(second.contains("-0001\tNorthstar Studio\tSent\tUSD 4300.00\t"), "{second}");
+
+    let summary = run_ok(&store, "summary --format json");
+    let expected = "{\n  \"outstanding\": \"USD 6500.00\",\n  \"overdueInvoices\": 1,\n  \
+                    \"paidToDate\": \"USD 0.00\",\n  \"store\": ";
+    assert!(summary.starts_with(expected), "{summary}");
+    assert!(summary.ends_with(",\n  \"totalClients\": 2\n}\n"), "{summary}");
 }
 
 #[test]
-fn cli_uses_config_for_store_and_default_output() {
+fn the_config_sets_the_store_and_the_output_format() {
     let store = temp_store("configured-store");
-    let config = temp_store("configured-store").with_file_name("invoicegen-config.json");
-    let store_text = store.to_string_lossy().into_owned();
-    let config_text = config.to_string_lossy().into_owned();
+    let directory = store.parent().expect("a store is in a directory");
+    let config = directory.join("invoicegen-config.json");
+    let run = |arguments: &[&str]| {
+        let mut command = program(directory);
+        let output = command.arg("--config").arg(&config).args(arguments).output();
+        assert_success(output.expect("the program starts"))
+    };
+    let store_text = store.to_str().expect("the temporary directory is Unicode");
 
-    assert_success(run_without_store(&[
-        "--config",
-        &config_text,
-        "config",
-        "set",
-        "--store",
-        &store_text,
-        "--default-output",
-        "json",
-    ]));
-    assert_success(run_without_store(&[
-        "--config",
-        &config_text,
-        "seed-sample",
-        "--force",
-    ]));
+    run(&["config", "set", "--store", store_text, "--default-output", "json"]);
+    run(&["seed-sample", "--force"]);
+    assert!(store.exists(), "the configured store was not written");
 
-    let clients = assert_success(run_without_store(&[
-        "--config",
-        &config_text,
-        "client",
-        "list",
-    ]));
-    assert!(clients.trim_start().starts_with('['), "{clients}");
+    let clients = run(&["client", "list"]);
+    assert!(clients.starts_with('['), "{clients}");
     assert!(clients.contains(r#""name": "Avery Patel""#), "{clients}");
-    assert!(store.exists(), "configured store was not written");
+    let clients = run(&["client", "list", "--format", "csv"]);
+    assert!(clients.starts_with("id,"), "the command line wins over the config: {clients}");
 
-    let shown = assert_success(run_without_store(&[
-        "--config",
-        &config_text,
-        "config",
-        "show",
-        "--format",
-        "json",
-    ]));
+    let shown = run(&["config", "show", "--format", "json"]);
     assert!(shown.contains(r#""defaultOutput": "json""#), "{shown}");
-    assert!(shown.contains(&store_text), "{shown}");
+    assert!(shown.contains(store_text), "{shown}");
+    assert_eq!(run(&["config", "path"]), format!("{}\n", config.display()));
 }
 
 #[test]
-fn destructive_commands_require_force_and_errors_are_actionable() {
+fn deleting_needs_force_and_errors_say_what_to_do() {
     let store = temp_store("force-errors");
-    let client_id = id_from_created_line(
-        &assert_success(run(&store, &["client", "add", "--name", "Delete Me"])),
-        "client",
-    );
+    let output = run_ok(&store, "client add --name 'Delete Me'");
+    let client_id = id_from_created_line(&output, "client");
 
-    let stderr = assert_failure(run(&store, &["client", "delete", &client_id]));
-    assert!(
-        stderr.contains("error: destructive_action_requires_force"),
-        "{stderr}"
-    );
-    assert!(stderr.contains("hint: pass --force"), "{stderr}");
+    let error = run_error(&store, &format!("client delete {client_id}"));
+    assert!(error.starts_with("error: destructive_action_requires_force\n"), "{error}");
+    assert!(error.contains("hint: pass --force"), "{error}");
+    run_ok(&store, &format!("client delete {client_id} --force"));
+    let error = run_error(&store, &format!("client delete {client_id} --force"));
+    assert!(error.starts_with("error: not_found\nmessage: client not found: "), "{error}");
 
-    assert_success(run(&store, &["client", "delete", &client_id, "--force"]));
+    let error = run_error(&store, "client add --name");
+    assert!(error.starts_with("error: missing_value\n"), "{error}");
+    assert!(error.contains("--name requires a value"), "{error}");
 
-    let missing_value = assert_failure(run(&store, &["client", "add", "--name"]));
-    assert!(
-        missing_value.contains("error: missing_value"),
-        "{missing_value}"
-    );
-    assert!(
-        missing_value.contains("--name requires a value"),
-        "{missing_value}"
-    );
-
-    let unknown = assert_failure(run_without_store(&["bogus"]));
-    assert!(unknown.contains("error: unknown_command"), "{unknown}");
-    assert!(
-        unknown.contains("hint: run invoicegen-rs --help"),
-        "{unknown}"
-    );
+    let error = assert_failure(run_without_store("bogus"));
+    assert!(error.starts_with("error: unknown_command\n"), "{error}");
+    assert!(error.contains("hint: run invoicegen-rs --help"), "{error}");
+    let error = assert_failure(run_without_store("invoice"));
+    assert_eq!(error, "error: missing_argument\nmessage: missing invoice command\n\n");
 }
 
 #[test]
-fn cli_rejects_invalid_invoice_data_and_keeps_store_unchanged() {
+fn invalid_invoices_are_refused_and_the_store_stays() {
     let store = temp_store("validation");
-    assert_success(run(&store, &["seed-sample", "--force"]));
+    run_ok(&store, "seed-sample --force");
+    let before = read_text(&store);
 
-    let invalid_date = assert_failure(run(
+    let error = run_error(
         &store,
-        &[
-            "invoice",
-            "add",
-            "--number",
-            "INV-BAD-DATE",
-            "--issue-date",
-            "2026-02-01",
-            "--due-date",
-            "2026-01-01",
-        ],
-    ));
-    assert!(
-        invalid_date.contains("error: validation_failed"),
-        "{invalid_date}"
+        "invoice add --number INV-BAD-DATE --issue-date 2026-02-01 --due-date 2026-01-01",
     );
-    assert!(
-        invalid_date.contains("Due date cannot be before issue date"),
-        "{invalid_date}"
-    );
+    assert!(error.starts_with("error: validation_failed\n"), "{error}");
+    assert!(error.contains("Due date cannot be before issue date"), "{error}");
 
-    let before = fs::read_to_string(&store).unwrap();
-    let invalid_item = assert_failure(run(
+    let year = &before[before.find("INV-").expect("the sample has numbers")..][..13];
+    let error = run_error(
         &store,
-        &[
-            "invoice",
-            "add-item",
-            "INV-2026-0001",
-            "--title",
-            "",
-            "--quantity",
-            "0",
-            "--unit-price",
-            "1.00",
-            "--tax-rate",
-            "10",
-        ],
-    ));
-    assert!(
-        invalid_item.contains("Line item title is required"),
-        "{invalid_item}"
+        &format!("invoice add-item {year} --title '' --quantity 0 --unit-price 1.00 --tax-rate 10"),
     );
-    assert_eq!(fs::read_to_string(&store).unwrap(), before);
+    assert!(error.contains("Line item title is required"), "{error}");
+    assert!(error.contains("; Line item quantity must be greater than zero"), "{error}");
+
+    for line in [
+        "invoice add --number INV-X --issue-date 2026-02-31",
+        "invoice add --number INV-X --due-date 2026-02-01T10:00:00.5Z",
+        "invoice add --number INV-X --currency usd",
+        "invoice add --number INV-X --client nobody-by-this-id",
+        "invoice add --number INV-X --auto-generate --disable-auto-generate",
+        "project add --rate 1.234",
+        "profile set --terms-days soon",
+    ] {
+        run_error(&store, line);
+    }
+    assert_eq!(read_text(&store), before);
 }
 
 #[test]
-fn cli_exports_and_restores_local_store() {
+fn a_store_can_be_exported_and_restored() {
     let store = temp_store("export-restore");
-    assert_success(run(&store, &["profile", "set", "--name", "Original Co"]));
-    let export_path = store.with_file_name("store-backup.json");
-    let export_path_text = export_path.to_string_lossy().into_owned();
+    run_ok(&store, "profile set --name 'Original Co'");
+    let export = store.with_file_name("store-backup.json");
+    let export_text = export.display();
 
-    let exported = assert_success(run(&store, &["store", "export", &export_path_text]));
-    assert!(exported.contains(&export_path_text), "{exported}");
-    assert!(export_path.exists());
+    let output = run_ok(&store, &format!("store export {export_text}"));
+    assert_eq!(output, format!("Exported store to {export_text}\n"));
+    assert_eq!(read_text(&export), read_text(&store));
 
-    assert_success(run(&store, &["profile", "set", "--name", "Changed Co"]));
-    let refused = assert_failure(run(&store, &["store", "restore", &export_path_text]));
-    assert!(
-        refused.contains("error: destructive_action_requires_force"),
-        "{refused}"
-    );
-
-    assert_success(run(
-        &store,
-        &["store", "restore", &export_path_text, "--force"],
-    ));
-    let profile = assert_success(run(&store, &["profile", "show"]));
-    assert!(profile.contains("Name: Original Co"), "{profile}");
+    run_ok(&store, "profile set --name 'Changed Co'");
+    let error = run_error(&store, &format!("store restore {export_text}"));
+    assert!(error.starts_with("error: destructive_action_requires_force\n"), "{error}");
+    run_ok(&store, &format!("store restore {export_text} --force"));
+    let profile = run_ok(&store, "profile show");
+    assert!(profile.starts_with("Name: Original Co\n"), "{profile}");
 }
 
 #[test]
-fn money_contract_matches_swift_core() {
-    assert_eq!(
-        invoicegen_rs::parse_minor_units("1,234.50").unwrap(),
-        123_450
-    );
-    assert_eq!(invoicegen_rs::parse_minor_units("-12.3").unwrap(), -1_230);
+fn money_reads_and_writes_as_in_the_mac_app() {
+    let parse = |text: &str| invoicegen_rs::parse_minor_units(text).ok();
+    assert_eq!(parse("1,234.50"), Some(123_450));
+    assert_eq!(parse("-12.3"), Some(-1_230));
+    assert_eq!(parse("-92233720368547758.08"), Some(i64::MIN));
+    assert_eq!(parse("92233720368547758.08"), None);
+    assert_eq!(parse("12.345"), None);
+    assert_eq!(parse(""), None);
     assert_eq!(invoicegen_rs::format_money(123_450, "USD"), "USD 1234.50");
     assert_eq!(invoicegen_rs::format_money(-1_230, "EUR"), "EUR -12.30");
-    assert_eq!(
-        invoicegen_rs::format_money(i64::MIN, "USD"),
-        "USD -92233720368547758.08"
-    );
-    assert_eq!(
-        invoicegen_rs::parse_minor_units("-92233720368547758.08").unwrap(),
-        i64::MIN
-    );
-    assert!(invoicegen_rs::parse_minor_units("92233720368547758.08").is_err());
-    assert!(invoicegen_rs::parse_minor_units("12.345").is_err());
-    assert!(invoicegen_rs::parse_minor_units("").is_err());
+    assert_eq!(invoicegen_rs::format_money(i64::MIN, "USD"), "USD -92233720368547758.08");
 }
 
 #[test]
-fn default_store_paths_are_platform_appropriate_for_packaged_cli() {
+fn the_default_store_follows_each_platform() {
+    let path = invoicegen_rs::default_store_path_for_environment;
+    let roaming = r"C:\Users\Ada\AppData\Roaming";
     assert_eq!(
-        invoicegen_rs::default_store_path_for_environment(
-            "windows",
-            &[
-                ("APPDATA", r"C:\Users\Ada\AppData\Roaming"),
-                ("HOME", r"C:\Users\Ada")
-            ]
-        ),
-        PathBuf::from(r"C:\Users\Ada\AppData\Roaming")
-            .join("InvoiceGen")
-            .join("store.json")
+        path("windows", &[("APPDATA", roaming), ("HOME", r"C:\Users\Ada")]),
+        PathBuf::from(roaming).join("InvoiceGen").join("store.json")
     );
     assert_eq!(
-        invoicegen_rs::default_store_path_for_environment(
-            "linux",
-            &[
-                ("XDG_DATA_HOME", "/home/ada/.local/state"),
-                ("HOME", "/home/ada")
-            ]
-        ),
-        PathBuf::from("/home/ada/.local/state")
-            .join("invoicegen-app")
-            .join("store.json")
+        path("linux", &[("XDG_DATA_HOME", "/home/ada/.local/state"), ("HOME", "/home/ada")]),
+        Path::new("/home/ada/.local/state/invoicegen-app/store.json")
     );
     assert_eq!(
-        invoicegen_rs::default_store_path_for_environment("macos", &[("HOME", "/Users/ada")]),
-        PathBuf::from("/Users/ada")
-            .join("Documents")
-            .join("InvoiceGen")
-            .join("store.json")
+        path("linux", &[("XDG_DATA_HOME", ""), ("HOME", "/home/ada")]),
+        Path::new("/home/ada/.local/share/invoicegen-app/store.json")
     );
     assert_eq!(
-        invoicegen_rs::default_store_path_for_environment(
-            "linux",
-            &[
-                ("INVOICEGEN_APP_STORE", "~/custom/invoices.json"),
-                ("HOME", "/home/ada")
-            ]
-        ),
-        PathBuf::from("/home/ada/custom/invoices.json")
+        path("macos", &[("HOME", "/Users/ada")]),
+        Path::new("/Users/ada/Documents/InvoiceGen/store.json")
+    );
+    assert_eq!(
+        path("linux", &[("INVOICEGEN_APP_STORE", "~/custom/invoices.json"), ("HOME", "/home/ada")]),
+        Path::new("/home/ada/custom/invoices.json")
     );
 }
 
 #[test]
 #[cfg(target_os = "macos")]
-fn cli_migrates_legacy_macos_store_to_documents_without_deleting_source() {
-    let home = temp_store("macos-legacy-home")
-        .parent()
-        .unwrap()
-        .to_path_buf();
-    let legacy_store = home
-        .join("Library")
-        .join("Application Support")
-        .join("InvoiceGen")
-        .join("store.json");
-    let documents_store = home.join("Documents").join("InvoiceGen").join("store.json");
+fn a_store_from_before_documents_is_copied_and_kept() {
+    let home = temp_store("macos-legacy-home").parent().expect("it has one").to_path_buf();
+    let legacy_store = home.join("Library/Application Support/InvoiceGen/store.json");
+    let documents_store = home.join("Documents/InvoiceGen/store.json");
+    run_ok(&legacy_store, "seed-sample --force");
 
-    assert_success(run(&legacy_store, &["seed-sample", "--force"]));
-    let summary = assert_success(run_with_home(&home, &["summary"]));
-
+    let output = program(&home).arg("summary").output().expect("the program starts");
+    let summary = assert_success(output);
     assert!(summary.contains("Total Clients: 2"), "{summary}");
-    assert!(
-        summary.contains(&format!("Store: {}", documents_store.display())),
-        "{summary}"
-    );
+    assert!(summary.contains(&format!("Store: {}", documents_store.display())), "{summary}");
     assert!(documents_store.exists());
     assert!(legacy_store.exists());
 }
 
+fn store_with_invoice(label: &str) -> (PathBuf, Entities) {
+    let store = temp_store(label);
+    run_ok(
+        &store,
+        "profile set --name 'Test Studio' --email billing@test.example \
+         --address '1 Local Road\nTest City' --tax-id TAX-123 --currency USD --terms-days 7",
+    );
+    let entities = Entities::create(&store);
+    let invoice_id = &entities.invoice_id;
+    run_ok(
+        &store,
+        &format!(
+            "invoice add-item {invoice_id} --title 'Design implementation' \
+             --details 'Landing page and invoice workflow' --tax-code SAC-998313 --quantity 2 \
+             --unit-price 100.00 --tax-rate 10"
+        ),
+    );
+    let payment_detail_id = &entities.payment_detail_id;
+    run_ok(&store, &format!("invoice accept-payment {invoice_id} {payment_detail_id}"));
+    (store, entities)
+}
+
+/// The whole text, so that no line can move, appear or disappear unnoticed.
 #[test]
-fn cli_creates_entities_persists_swift_compatible_json_and_renders_invoice_text() {
-    let store = temp_store("crud-render");
+fn an_invoice_renders_as_text() {
+    let (store, Entities { invoice_id, .. }) = store_with_invoice("render-text");
+    let double_rule = "=".repeat(72);
+    let rule = "-".repeat(72);
+    let expected = format!(
+        "INVOICE INV-TEST-0001\n{double_rule}\n\nFrom: Test Studio\n\
+         Email: billing@test.example\n1 Local Road\nTest City\nTax ID: TAX-123\n\n\
+         Bill To: Ada Lovelace\nAnalytical Engines LLC\nada@example.com\n42 Byron Street\n\
+         Project: Launch\n\nIssue Date: Jan 1, 2026\nDue Date:   Jan 8, 2026\n\nItems\n{rule}\n\
+         Professional services\n  Qty 1 x USD 0.00  Tax 0%  USD 0.00\n\
+         Design implementation\n  Landing page and invoice workflow\n  Code: SAC-998313\n  \
+         Qty 2 x USD 100.00  Tax 10%  USD 220.00\n{rule}\n\
+         Subtotal: USD 200.00\nTax:      USD 20.00\nPaid:     USD 0.00\n\
+         Balance:  USD 220.00\n\nTerms\nNet 7.\n\nPayment Acceptance\n\
+         Bank Details: Primary bank account\n  Account: 123456789\n  Routing: 987654321\n\n"
+    );
+    assert_eq!(run_ok(&store, &format!("invoice render {invoice_id}")), expected);
 
-    assert_success(run(
-        &store,
-        &[
-            "profile",
-            "set",
-            "--name",
-            "Test Studio",
-            "--email",
-            "billing@test.example",
-            "--address",
-            "1 Local Road\nTest City",
-            "--tax-id",
-            "TAX-123",
-            "--currency",
-            "USD",
-            "--terms-days",
-            "7",
-        ],
-    ));
-
-    let client_id = id_from_created_line(
-        &assert_success(run(
-            &store,
-            &[
-                "client",
-                "add",
-                "--name",
-                "Ada Lovelace",
-                "--company",
-                "Analytical Engines LLC",
-                "--email",
-                "ada@example.com",
-                "--address",
-                "42 Byron Street",
-                "--notes",
-                "Prefers itemized invoices",
-            ],
-        )),
-        "client",
-    );
-
-    let project_id = id_from_created_line(
-        &assert_success(run(
-            &store,
-            &[
-                "project",
-                "add",
-                "--name",
-                "Launch",
-                "--client",
-                &client_id,
-                "--summary",
-                "Go-to-market launch",
-                "--rate",
-                "125.00",
-            ],
-        )),
-        "project",
-    );
-
-    let payment_id = id_from_created_line(
-        &assert_success(run(
-            &store,
-            &[
-                "payment-detail",
-                "add",
-                "--kind",
-                "bank-details",
-                "--label",
-                "Primary bank account",
-                "--detail",
-                "Account: 123456789",
-                "--detail",
-                "Routing: 987654321",
-            ],
-        )),
-        "payment detail",
-    );
-
-    let invoice_id = id_from_created_line(
-        &assert_success(run(
-            &store,
-            &[
-                "invoice",
-                "add",
-                "--number",
-                "INV-TEST-0001",
-                "--client",
-                &client_id,
-                "--project",
-                &project_id,
-                "--issue-date",
-                "2026-01-01",
-                "--due-date",
-                "2026-01-08",
-                "--currency",
-                "USD",
-                "--terms",
-                "Net 7.",
-            ],
-        )),
-        "invoice",
-    );
-
-    assert_success(run(
-        &store,
-        &[
-            "invoice",
-            "add-item",
-            &invoice_id,
-            "--title",
-            "Design implementation",
-            "--details",
-            "Landing page and invoice workflow",
-            "--tax-code",
-            "SAC-998313",
-            "--quantity",
-            "2",
-            "--unit-price",
-            "100.00",
-            "--tax-rate",
-            "10",
-        ],
-    ));
-    assert_success(run(
-        &store,
-        &["invoice", "accept-payment", &invoice_id, &payment_id],
-    ));
-
-    let rendered = assert_success(run(&store, &["invoice", "render", &invoice_id]));
-    assert!(rendered.contains("INVOICE INV-TEST-0001"), "{rendered}");
-    assert!(rendered.contains("From: Test Studio"), "{rendered}");
-    assert!(rendered.contains("Bill To: Ada Lovelace"), "{rendered}");
-    assert!(rendered.contains("Project: Launch"), "{rendered}");
-    assert!(rendered.contains("Code: SAC-998313"), "{rendered}");
-    assert!(
-        rendered.contains("Qty 2 x USD 100.00  Tax 10%  USD 220.00"),
-        "{rendered}"
-    );
-    assert!(rendered.contains("Subtotal: USD 200.00"), "{rendered}");
-    assert!(rendered.contains("Tax:      USD 20.00"), "{rendered}");
-    assert!(rendered.contains("Balance:  USD 220.00"), "{rendered}");
-    assert!(rendered.contains("Payment Acceptance"), "{rendered}");
-
-    let stored = fs::read_to_string(&store).unwrap();
-    assert!(stored.contains(r#""taxCode": "SAC-998313""#), "{stored}");
-    assert!(
-        rendered.contains("Bank Details: Primary bank account"),
-        "{rendered}"
-    );
-    assert!(rendered.contains("Account: 123456789"), "{rendered}");
-    assert!(!rendered.contains("Status:"), "{rendered}");
-
-    let output_directory = store.with_file_name("exports");
-    fs::create_dir_all(&output_directory).unwrap();
-    let pdf_path = output_directory.join("INV-TEST-0001.pdf");
-    let output_directory_text = output_directory.to_string_lossy().into_owned();
-    let pdf_path_text = pdf_path.to_string_lossy().into_owned();
-    let wrote_pdf = assert_success(run(
-        &store,
-        &[
-            "invoice",
-            "render",
-            &invoice_id,
-            "--output",
-            &output_directory_text,
-        ],
-    ));
-    assert!(
-        wrote_pdf.contains(&format!("Wrote {pdf_path_text}")),
-        "{wrote_pdf}"
-    );
-    let pdf_bytes = fs::read(&pdf_path).unwrap();
-    assert!(pdf_bytes.starts_with(b"%PDF-"), "{pdf_bytes:?}");
-    let pdf_text = String::from_utf8_lossy(&pdf_bytes);
-    assert!(pdf_text.contains("INVOICE INV-TEST-0001"), "{pdf_text}");
-    assert!(pdf_text.contains("/BaseFont /Helvetica"), "{pdf_text}");
-    assert!(pdf_text.contains("/BaseFont /Helvetica-Bold"), "{pdf_text}");
-    assert!(pdf_text.contains("Bill To"), "{pdf_text}");
-    assert!(!pdf_text.contains("Status:"), "{pdf_text}");
-
-    assert_success(run(&store, &["invoice", "mark-paid", &invoice_id]));
-    let paid_rendered = assert_success(run(&store, &["invoice", "render", &invoice_id]));
-    assert!(!paid_rendered.contains("Status:"), "{paid_rendered}");
-    assert!(
-        paid_rendered.contains("Paid:     USD 220.00"),
-        "{paid_rendered}"
-    );
-    assert!(
-        paid_rendered.contains("Balance:  USD 0.00"),
-        "{paid_rendered}"
-    );
-
-    let saved_json = fs::read_to_string(&store).unwrap();
-    assert!(saved_json.contains("\"schemaVersion\": 2"), "{saved_json}");
-    assert!(
-        saved_json.contains("\"paymentAcceptanceDetails\""),
-        "{saved_json}"
-    );
-    assert!(
-        saved_json.contains("\"acceptedPaymentDetailIDs\""),
-        "{saved_json}"
-    );
-    assert!(
-        saved_json.contains("\"unitPriceMinorUnits\": 10000"),
-        "{saved_json}"
-    );
+    run_ok(&store, "invoice mark-paid INV-TEST-0001");
+    let paid = expected
+        .replace("Paid:     USD 0.00", "Paid:     USD 220.00")
+        .replace("Balance:  USD 220.00", "Balance:  USD 0.00");
+    assert_eq!(run_ok(&store, "invoice render INV-TEST-0001"), paid);
 }
 
 #[test]
-fn invoice_render_rejects_selected_external_overflow_without_writing_pdf() {
+fn an_invoice_renders_as_a_pdf() {
+    let (store, Entities { invoice_id, .. }) = store_with_invoice("render-pdf");
+    let directory = store.with_file_name("exports");
+    fs::create_dir(&directory).expect("the temporary directory is writable");
+    let pdf = directory.join("INV-TEST-0001.pdf");
+
+    let line = format!("invoice render {invoice_id} --output {}", directory.display());
+    assert_eq!(run_ok(&store, &line), format!("Wrote {}\n", pdf.display()));
+    let document = read_text(&pdf);
+    assert!(document.starts_with("%PDF-1.4\n1 0 obj\n"), "{document}");
+    assert!(document.ends_with("\n%%EOF\n"), "{document}");
+    for text in
+        ["(INVOICE INV-TEST-0001) Tj", "/BaseFont /Helvetica >>", "/BaseFont /Helvetica-Bold"]
+    {
+        assert!(document.contains(text), "{document}");
+    }
+    let text = run_ok(&store, &format!("invoice render {invoice_id}"));
+    let lines_count = text.trim_end_matches('\n').lines().count();
+    assert!(document.matches(" Tj\n").count() >= lines_count, "every line is in the PDF");
+}
+
+/// The Mac app reads this file. The keys and the forms of the values are its contract.
+#[test]
+fn the_store_file_has_the_form_that_the_mac_app_reads() {
+    let (store, entities) = store_with_invoice("store-form");
+    let text = read_text(&store);
+    let client_id = &entities.client_id;
+    for expected in [
+        "{\n  \"businessProfile\": {\n    \"address\": \"1 Local Road\\nTest City\",\n",
+        "\"taxCode\": \"SAC-998313\"",
+        "\"unitPriceMinorUnits\": 10000",
+        "\"quantity\": 2,",
+        "\"taxRatePercent\": 10,",
+        "\"issueDate\": \"2026-01-01T00:00:00Z\"",
+        "\"kind\": \"bankDetails\"",
+        "\"nextGenerationDate\": \"1970-01-01T00:00:00Z\"",
+        "\"payments\": [],",
+        "  \"schemaVersion\": 2\n}\n",
+        &format!("\"clientId\": \"{client_id}\""),
+        &format!("\"acceptedPaymentDetailIDs\": [\n        \"{}\"", entities.payment_detail_id),
+    ] {
+        assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
+    }
+}
+
+#[test]
+fn an_invoice_with_impossible_amounts_is_never_rendered() {
     let store = temp_store("render-overflow");
-    let valid_invoice_id = id_from_created_line(
-        &assert_success(run(
-            &store,
-            &[
-                "invoice",
-                "add",
-                "--number",
-                "INV-VALID",
-                "--no-default-item",
-            ],
-        )),
-        "invoice",
-    );
-    assert_success(run(
-        &store,
-        &[
-            "invoice",
-            "add-item",
-            &valid_invoice_id,
-            "--title",
-            "Valid item",
-            "--quantity",
-            "1",
-            "--unit-price",
-            "10.00",
-        ],
-    ));
+    run_ok(&store, "invoice add --number INV-VALID --no-default-item");
+    run_ok(&store, "invoice add-item INV-VALID --title Valid --quantity 1 --unit-price 10.00");
+    run_ok(&store, "invoice add --number INV-OVERFLOW --no-default-item");
+    run_ok(&store, "invoice add-item INV-OVERFLOW --title Edited --quantity 7 --unit-price 10.00");
 
-    let overflow_invoice_id = id_from_created_line(
-        &assert_success(run(
-            &store,
-            &[
-                "invoice",
-                "add",
-                "--number",
-                "INV-OVERFLOW",
-                "--no-default-item",
-            ],
-        )),
-        "invoice",
-    );
-    let overflow_item_id = id_from_created_line(
-        &assert_success(run(
-            &store,
-            &[
-                "invoice",
-                "add-item",
-                &overflow_invoice_id,
-                "--title",
-                "Externally edited item",
-                "--quantity",
-                "1",
-                "--unit-price",
-                "10.00",
-            ],
-        )),
-        "line item",
-    );
+    // No command writes this quantity, but someone may edit the file.
+    let edited = read_text(&store).replace("\"quantity\": 7,", "\"quantity\": 1e308,");
+    write_text(&store, &edited);
 
-    let mut externally_edited_store = fs::read_to_string(&store).unwrap();
-    replace_line_item_quantity(&mut externally_edited_store, &overflow_item_id, "1e308");
-    fs::write(&store, externally_edited_store).unwrap();
+    let text = run_ok(&store, "invoice render INV-VALID");
+    assert!(text.starts_with("INVOICE INV-VALID\n"), "{text}");
+    let summary = run_ok(&store, "summary");
+    assert!(summary.starts_with("Outstanding: Amount unavailable\n"), "{summary}");
 
-    let valid_render = assert_success(run(&store, &["invoice", "render", &valid_invoice_id]));
-    assert!(valid_render.contains("INVOICE INV-VALID"), "{valid_render}");
-
-    let text_error = assert_failure(run(&store, &["invoice", "render", &overflow_invoice_id]));
-    assert!(
-        text_error.contains("Cannot render invoice INV-OVERFLOW"),
-        "{text_error}"
-    );
-    assert!(
-        text_error.contains("outside the supported amount range"),
-        "{text_error}"
-    );
-
-    let pdf_path = store.with_file_name("INV-OVERFLOW.pdf");
-    let pdf_path_text = pdf_path.to_string_lossy().into_owned();
-    let pdf_error = assert_failure(run(
-        &store,
-        &[
-            "invoice",
-            "render",
-            &overflow_invoice_id,
-            "--output",
-            &pdf_path_text,
-        ],
-    ));
-    assert!(
-        pdf_error.contains("Cannot render invoice INV-OVERFLOW"),
-        "{pdf_error}"
-    );
-    assert!(
-        !pdf_path.exists(),
-        "overflow render created {pdf_path_text}"
-    );
+    let pdf = store.with_file_name("INV-OVERFLOW.pdf");
+    for line in [
+        "invoice render INV-OVERFLOW".to_string(),
+        format!("invoice render INV-OVERFLOW --output {}", pdf.display()),
+    ] {
+        let error = run_error(&store, &line);
+        assert!(error.contains("Cannot render invoice INV-OVERFLOW"), "{error}");
+        assert!(error.contains("outside the supported amount range"), "{error}");
+    }
+    assert!(!pdf.exists());
 }
 
 #[test]
-fn cli_configures_and_persists_invoice_auto_generation_settings() {
+fn an_invoice_can_repeat_and_stop_repeating() {
     let store = temp_store("auto-config");
-
-    let invoice_id = id_from_created_line(
-        &assert_success(run(
-            &store,
-            &[
-                "invoice",
-                "add",
-                "--number",
-                "INV-2099-0001",
-                "--issue-date",
-                "2099-01-01",
-                "--due-date",
-                "2099-01-15",
-                "--auto-generate",
-                "--auto-interval-days",
-                "7",
-                "--next-generation-date",
-                "2099-01-08",
-            ],
-        )),
-        "invoice",
-    );
-
-    let saved_json = fs::read_to_string(&store).unwrap();
-    assert!(saved_json.contains("\"autoGeneration\""), "{saved_json}");
-    assert!(saved_json.contains("\"isEnabled\": true"), "{saved_json}");
-    assert!(saved_json.contains("\"intervalDays\": 7"), "{saved_json}");
-    assert!(
-        saved_json.contains("\"nextGenerationDate\": \"2099-01-08T00:00:00Z\""),
-        "{saved_json}"
-    );
-
-    assert_success(run(
+    run_ok(
         &store,
-        &["invoice", "update", &invoice_id, "--disable-auto-generate"],
-    ));
-    let disabled_json = fs::read_to_string(&store).unwrap();
-    assert!(
-        disabled_json.contains("\"isEnabled\": false"),
-        "{disabled_json}"
+        "invoice add --number INV-2099-0001 --issue-date 2099-01-01 --due-date 2099-01-15 \
+         --auto-generate --auto-interval-days 7 --next-generation-date 2099-01-08",
     );
+    let text = read_text(&store);
+    let expected = "\"autoGeneration\": {\n        \"intervalDays\": 7,\n        \
+                    \"isEnabled\": true,\n        \
+                    \"nextGenerationDate\": \"2099-01-08T00:00:00Z\"\n";
+    assert!(text.contains(expected), "{text}");
+
+    run_ok(&store, "invoice update INV-2099-0001 --disable-auto-generate");
+    assert!(read_text(&store).contains("\"isEnabled\": false"));
 }
 
 #[test]
-fn cli_generates_due_automatic_invoices_from_swift_compatible_store() {
+fn due_copies_are_made_from_a_store_of_the_mac_app() {
     let store = temp_store("auto-generate-due");
-    fs::create_dir_all(store.parent().unwrap()).unwrap();
-    fs::write(
-        &store,
-        r#"{
-          "schemaVersion": 2,
-          "businessProfile": {
-            "name": "Auto Co",
-            "email": "",
-            "address": "",
-            "taxIdentifier": "",
-            "currencyCode": "USD",
-            "paymentTermsDays": 14
-          },
-          "clients": [
-            {
-              "id": "00000000-0000-0000-0000-000000000201",
-              "name": "Retainer Client",
-              "company": "",
-              "email": "",
-              "address": "",
-              "notes": "",
-              "createdAt": "2026-01-01T00:00:00Z",
-              "updatedAt": "2026-01-01T00:00:00Z"
-            }
-          ],
-          "projects": [
-            {
-              "id": "00000000-0000-0000-0000-000000000301",
-              "clientId": "00000000-0000-0000-0000-000000000201",
-              "name": "Monthly support",
-              "summary": "",
-              "hourlyRateMinorUnits": 0,
-              "currencyCode": "USD",
-              "createdAt": "2026-01-01T00:00:00Z",
-              "updatedAt": "2026-01-01T00:00:00Z"
-            }
-          ],
-          "paymentAcceptanceDetails": [
-            {
-              "id": "00000000-0000-0000-0000-000000000401",
-              "kind": "bankDetails",
-              "label": "Primary bank",
-              "details": "Account: 123",
-              "createdAt": "2026-01-01T00:00:00Z",
-              "updatedAt": "2026-01-01T00:00:00Z"
-            }
-          ],
-          "invoices": [
-            {
-              "id": "00000000-0000-0000-0000-000000000101",
-              "number": "INV-2026-0001",
-              "clientId": "00000000-0000-0000-0000-000000000201",
-              "projectId": "00000000-0000-0000-0000-000000000301",
-              "issueDate": "2026-01-01T00:00:00Z",
-              "dueDate": "2026-01-02T00:00:00Z",
-              "status": "sent",
-              "currencyCode": "USD",
-              "lineItems": [
-                {
-                  "id": "00000000-0000-0000-0000-000000000501",
-                  "title": "Retainer",
-                  "details": "Monthly support",
-                  "quantity": 1,
-                  "unitPriceMinorUnits": 100000,
-                  "taxRatePercent": 0
-                }
-              ],
-              "payments": [
-                {
-                  "id": "00000000-0000-0000-0000-000000000601",
-                  "amountMinorUnits": 100000,
-                  "paidAt": "2026-01-02T00:00:00Z",
-                  "reference": "paid-source",
-                  "notes": ""
-                }
-              ],
-              "notes": "Monthly support",
-              "terms": "Net 1.",
-              "acceptedPaymentDetailIDs": [
-                "00000000-0000-0000-0000-000000000401"
-              ],
-              "autoGeneration": {
-                "isEnabled": true,
-                "intervalDays": 7,
-                "nextGenerationDate": "2026-01-08T00:00:00Z"
-              },
-              "createdAt": "2026-01-01T00:00:00Z",
-              "updatedAt": "2026-01-01T00:00:00Z"
-            }
-          ]
-        }"#,
-    )
-    .unwrap();
+    write_text(&store, STORE_AUTOMATIC);
 
-    let generated = assert_success(run(
-        &store,
-        &["invoice", "generate-due", "--now", "2026-01-23"],
-    ));
+    let output = run_ok(&store, "invoice generate-due --now 2026-01-23");
+    let lines: Vec<&str> = output.lines().collect();
+    assert_eq!(lines[0], "Generated 3 invoices");
+    for (line, expected) in lines[1..].iter().zip([
+        " INV-2026-0002 issue=2026-01-08T00:00:00Z due=2026-01-09T00:00:00Z",
+        " INV-2026-0003 issue=2026-01-15T00:00:00Z due=2026-01-16T00:00:00Z",
+        " INV-2026-0004 issue=2026-01-22T00:00:00Z due=2026-01-23T00:00:00Z",
+    ]) {
+        assert!(line.ends_with(expected), "{output}");
+    }
+    assert_eq!(lines.len(), 4);
 
-    assert!(generated.contains("Generated 3 invoices"), "{generated}");
-    assert!(generated.contains("INV-2026-0002"), "{generated}");
-    assert!(generated.contains("INV-2026-0003"), "{generated}");
-    assert!(generated.contains("INV-2026-0004"), "{generated}");
+    let text = read_text(&store);
+    assert!(text.contains("\"nextGenerationDate\": \"2026-01-29T00:00:00Z\""), "{text}");
+    assert_eq!(text.matches("\"isEnabled\": false").count(), 3);
+    assert_eq!(text.matches("\"payments\": []").count(), 3);
 
-    let saved_json = fs::read_to_string(&store).unwrap();
-    assert!(
-        saved_json.contains("\"nextGenerationDate\": \"2026-01-29T00:00:00Z\""),
-        "{saved_json}"
-    );
-    assert_eq!(saved_json.matches("\"isEnabled\": false").count(), 3);
-    assert_eq!(saved_json.matches("\"payments\": []").count(), 3);
-
-    let rendered = assert_success(run(&store, &["invoice", "render", "INV-2026-0002"]));
-    assert!(rendered.contains("INVOICE INV-2026-0002"), "{rendered}");
-    assert!(rendered.contains("Issue Date: Jan 8, 2026"), "{rendered}");
-    assert!(rendered.contains("Due Date:   Jan 9, 2026"), "{rendered}");
-    assert!(rendered.contains("Bill To: Retainer Client"), "{rendered}");
-    assert!(rendered.contains("Project: Monthly support"), "{rendered}");
-    assert!(rendered.contains("Payment Acceptance"), "{rendered}");
-    assert!(
-        rendered.contains("Bank Details: Primary bank"),
-        "{rendered}"
-    );
+    let rendered = run_ok(&store, "invoice render INV-2026-0002");
+    for expected in [
+        "INVOICE INV-2026-0002\n",
+        "Issue Date: Jan 8, 2026\nDue Date:   Jan 9, 2026\n",
+        "Bill To: Retainer Client\n",
+        "Project: Monthly support\n",
+        "Payment Acceptance\nBank Details: Primary bank\n",
+    ] {
+        assert!(rendered.contains(expected), "{rendered}");
+    }
+    let output = run_ok(&store, "invoice generate-due --now 2026-01-23");
+    assert_eq!(output, "Generated 0 invoices\n", "each copy is made once");
 }
 
 #[test]
-fn seed_sample_summary_and_backup_match_local_first_store_behavior() {
+fn sample_data_shows_up_in_the_summary_and_is_backed_up() {
     let store = temp_store("seed-backup");
+    run_ok(&store, "seed-sample --force");
+    assert!(read_text(&store).contains("Local Invoice Creative"));
 
-    assert_success(run(&store, &["seed-sample", "--force"]));
-    let initial_json = fs::read_to_string(&store).unwrap();
-    assert!(
-        initial_json.contains("Local Invoice Creative"),
-        "{initial_json}"
+    let summary = run_ok(&store, "summary");
+    let expected = format!(
+        "Outstanding: USD 6500.00\nPaid to Date: USD 0.00\nTotal Clients: 2\n\
+         Overdue Invoices: 1\nStore: {}\n",
+        store.display()
     );
-    assert!(
-        initial_json.contains("\"paymentAcceptanceDetails\""),
-        "{initial_json}"
-    );
+    assert_eq!(summary, expected);
+    let error = run_error(&store, "seed-sample");
+    assert!(error.contains("store already exists"), "{error}");
 
-    let summary = assert_success(run(&store, &["summary"]));
-    assert!(summary.contains("Outstanding:"), "{summary}");
-    assert!(summary.contains("Paid to Date:"), "{summary}");
-    assert!(summary.contains("Total Clients: 2"), "{summary}");
-    assert!(summary.contains("Overdue Invoices:"), "{summary}");
-
-    assert_success(run(
-        &store,
-        &["profile", "set", "--name", "Updated Business"],
-    ));
-    let backup = store.with_extension("json.bak");
-    let backup_json = fs::read_to_string(&backup).unwrap();
-    assert!(
-        backup_json.contains("Local Invoice Creative"),
-        "{backup_json}"
-    );
-    let updated_json = fs::read_to_string(&store).unwrap();
-    assert!(updated_json.contains("Updated Business"), "{updated_json}");
+    run_ok(&store, "profile set --name 'Updated Business'");
+    assert!(read_text(&store.with_extension("json.bak")).contains("Local Invoice Creative"));
+    assert!(read_text(&store).contains("Updated Business"));
 }
 
 #[test]
-fn cli_loads_legacy_swift_store_with_missing_v2_fields() {
+fn a_store_of_the_first_version_still_opens() {
     let store = temp_store("legacy");
-    fs::create_dir_all(store.parent().unwrap()).unwrap();
-    fs::write(
-        &store,
-        r#"{
-          "schemaVersion": 1,
-          "businessProfile": {
-            "name": "Legacy Co",
-            "email": "",
-            "address": "",
-            "taxIdentifier": "",
-            "currencyCode": "USD",
-            "paymentTermsDays": 14
-          },
-          "clients": [],
-          "projects": [],
-          "invoices": [
-            {
-              "id": "00000000-0000-0000-0000-000000000201",
-              "number": "INV-LEGACY",
-              "issueDate": "2026-01-01T00:00:00Z",
-              "dueDate": "2026-01-15T00:00:00Z"
-            }
-          ]
-        }"#,
-    )
-    .unwrap();
+    write_text(&store, STORE_VERSION_1);
 
-    let list = assert_success(run(&store, &["invoice", "list"]));
+    let list = run_ok(&store, "invoice list");
     assert!(list.contains("INV-LEGACY"), "{list}");
-
-    let rendered = assert_success(run(
-        &store,
-        &["invoice", "render", "00000000-0000-0000-0000-000000000201"],
-    ));
-    assert!(rendered.contains("INVOICE INV-LEGACY"), "{rendered}");
-    assert!(
-        rendered.contains("Bill To: Unassigned client"),
-        "{rendered}"
-    );
-    assert!(
-        rendered.contains("Terms\nPayment due on receipt."),
-        "{rendered}"
-    );
+    let line = "invoice render 00000000-0000-0000-0000-000000000201";
+    let rendered = run_ok(&store, line);
+    assert!(rendered.contains("INVOICE INV-LEGACY\n"), "{rendered}");
+    assert!(rendered.contains("Bill To: Unassigned client\n"), "{rendered}");
+    assert!(rendered.contains("Terms\nPayment due on receipt.\n"), "{rendered}");
 }

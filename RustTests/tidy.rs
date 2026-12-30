@@ -1,4 +1,4 @@
-//! Tidy: the rules in docs/TIGER_STYLE.md that a machine can check, checked on every test run.
+//! Tidy: the rules in `docs/TIGER_STYLE.md` that a machine can check, checked on every test run.
 //!
 //! Goal: a rule nobody has to remember in review. Methodology: walk every source file in the
 //! repository, look at it line by line, and collect every violation before failing, so that one
@@ -218,9 +218,8 @@ fn calls_itself(line: &str, name: &str) -> bool {
     let call = format!("{name}(");
     code.match_indices(&call).any(|(index, _)| {
         let before = &code[..index];
-        let is_own_method = ["self.", "Self.", "Self::", "this."]
-            .iter()
-            .any(|receiver| before.ends_with(receiver));
+        let is_own_method =
+            ["self.", "Self.", "Self::", "this."].iter().any(|receiver| before.ends_with(receiver));
         let is_bare = !before.ends_with(|character: char| {
             character.is_alphanumeric() || matches!(character, '_' | '.' | ':' | '"' | '\'' | '-')
         });
