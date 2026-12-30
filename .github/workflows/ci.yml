@@ -24,20 +24,15 @@ jobs:
         runner:
           - ubuntu-latest
           - ubuntu-24.04-arm
-          - macos-15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      # The completion scripts are run in their own shells, and an image has only some of them.
+      # The completion scripts are run in their own shells, and the image has only Bash.
       - name: Install shells
         run: |
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            sudo apt-get update
-            sudo apt-get install --yes zsh fish
-          else
-            command -v fish || brew install fish
-          fi
+          sudo apt-get update
+          sudo apt-get install --yes zsh fish
 
       - name: Check format
         run: cargo fmt --check
@@ -82,8 +77,10 @@ jobs:
       - name: Check packaging
         run: pnpm test:cli-packaging
 
-  swift:
-    name: Mac app
+  # Everything that needs a Mac is in one job. GitHub gives out few of these machines at a time, and
+  # a second job can wait until it is cancelled.
+  mac:
+    name: Mac app, and command line tool on a Mac
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -112,6 +109,12 @@ jobs:
           name: mac-app-renders
           path: dist/render
           if-no-files-found: error
+
+      - name: Test the command line tool
+        run: |
+          command -v fish || brew install fish
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
 
       # Without signing variables this makes an ad-hoc signed disk image. It cannot be handed out,
       # but it shows before a tag is pushed that a release can be packaged.

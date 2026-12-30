@@ -32,7 +32,7 @@ jobs:
         run: npm run test:cli-packaging
 
   build-cli:
-    name: Build ${{ matrix.target }}
+    name: Build for ${{ matrix.system }}
     needs: test-cli
     runs-on: ${{ matrix.runner }}
 
@@ -42,14 +42,15 @@ jobs:
         include:
           # These are fixed versions and not "latest". A binary built on a newer Linux needs a newer
           # C library, and would stop working for people whose system it runs on today.
-          - runner: macos-15
-            target: aarch64-apple-darwin
-          - runner: macos-15
-            target: x86_64-apple-darwin
-          - runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
+          - system: macOS
+            runner: macos-15
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+          - system: Linux on x86-64
+            runner: ubuntu-24.04
+            targets: x86_64-unknown-linux-gnu
+          - system: Linux on ARM64
+            runner: ubuntu-24.04-arm
+            targets: aarch64-unknown-linux-gnu
 
     steps:
       - name: Check out repository
@@ -65,22 +66,22 @@ jobs:
           fi
           echo "INVOICEGEN_VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Add Rust target
-        run: rustup target add ${{ matrix.target }}
-
-      - name: Build CLI archive
+      - name: Build CLI archives
         env:
-          CARGO_BUILD_TARGET: ${{ matrix.target }}
-        run: node script/build_cli_release.mjs
+          TARGETS: ${{ matrix.targets }}
+        shell: bash
+        run: |
+          for target in $TARGETS; do
+            rustup target add "$target"
+            CARGO_BUILD_TARGET="$target" node script/build_cli_release.mjs
+          done
 
-      - name: Upload CLI artifact
+      - name: Upload CLI artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: cli-${{ matrix.target }}
-          path: |
-            dist/cli/${{ matrix.target }}
-            dist/cli/invoicegen-rs-*-${{ matrix.target }}.tar.gz
-            dist/cli/invoicegen-rs-*-${{ matrix.target }}.tar.gz.sha256
+          name: cli-${{ runner.os }}-${{ runner.arch }}
+          path: dist/cli
+          if-no-files-found: error
 
   publish-github-assets:
     name: Upload CLI release assets
