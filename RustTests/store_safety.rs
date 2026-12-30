@@ -7,10 +7,7 @@ mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use support::{
-    assert_failure, assert_success, program, read_text, run, run_error, run_ok, temp_store,
-    write_text,
-};
+use support::{assert_success, program, read_text, run, run_error, run_ok, temp_store, write_text};
 
 fn with_suffix(store: &Path, suffix: &str) -> PathBuf {
     store.with_file_name(format!("store.json.{suffix}"))
@@ -211,7 +208,7 @@ fn output_that_cannot_be_written_is_an_error() {
     let full = fs::File::create("/dev/full").expect("Linux has it");
     let directory = store.parent().expect("a store is in a directory");
     let output = program(directory).arg("--help").stdout(full).output();
-    let error = assert_failure(output.expect("the program starts"));
+    let error = support::assert_failure(output.expect("the program starts"));
     assert!(error.contains("failed to write the output"), "{error}");
 }
 
@@ -224,7 +221,7 @@ fn arguments_and_variables_that_are_not_unicode_are_no_crash() {
     let directory = store.parent().expect("a store is in a directory");
     let strange = OsStr::from_bytes(b"caf\xe9");
     let output = program(directory).arg(strange).output().expect("the program starts");
-    assert!(assert_failure(output).starts_with("error: invalid_arguments\n"));
+    assert!(support::assert_failure(output).starts_with("error: invalid_arguments\n"));
     let output = program(directory).env("STRANGE", strange).args(["store", "path"]).output();
     assert_success(output.expect("the program starts"));
 }

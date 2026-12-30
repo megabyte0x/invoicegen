@@ -17,6 +17,8 @@ readonly NOTARY_TIMEOUT="${INVOICEGEN_NOTARY_TIMEOUT:-30m}"
 
 readonly DMG_WINDOW_WIDTH=760
 readonly DMG_WINDOW_HEIGHT=440
+readonly DETACH_ATTEMPTS_MAX=10
+readonly DETACH_DELAY_SECONDS=3
 
 VERSION="$(read_version)"
 readonly VERSION
@@ -104,13 +106,27 @@ create_dmg() {
     sync
     rm -rf "$DMG_MOUNT_DIRECTORY/.fseventsd"
     sync
-    hdiutil detach "$DMG_MOUNT_DIRECTORY"
+    detach_dmg
 
     hdiutil convert "$DMG_WRITABLE_PATH" \
         -format UDZO \
         -imagekey zlib-level=9 \
         -o "$DMG_PATH"
     hdiutil verify "$DMG_PATH"
+}
+
+# Finder and Spotlight can hold on to a new volume for some seconds, and it cannot be detached
+# then. It is not forced, because that could lose what Finder has just stored.
+detach_dmg() {
+    local attempt
+    for ((attempt = 1; attempt <= DETACH_ATTEMPTS_MAX; attempt++)); do
+        if hdiutil detach "$DMG_MOUNT_DIRECTORY"; then
+            return
+        fi
+        echo "The disk image is in use, attempt $attempt of $DETACH_ATTEMPTS_MAX." >&2
+        sleep "$DETACH_DELAY_SECONDS"
+    done
+    fail "the disk image at $DMG_MOUNT_DIRECTORY is still in use"
 }
 
 arrange_dmg_window() {
