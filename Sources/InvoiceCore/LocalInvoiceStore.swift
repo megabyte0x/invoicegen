@@ -1,19 +1,12 @@
 import Foundation
 
-public enum LocalInvoiceStoreError: Error, LocalizedError {
-    case missingHomeDirectory
-
-    public var errorDescription: String? {
-        switch self {
-        case .missingHomeDirectory:
-            return "Could not determine a writable local home directory."
-        }
-    }
-}
-
+/// The invoices on disk, in one JSON file that the command line tool shares.
+///
+/// Every write follows one rule: at each moment there is a good store or a good backup on disk,
+/// also when the power fails or the disk is full halfway.
 public final class LocalInvoiceStore {
     public let url: URL
-    private let fileManager: FileManager
+    private let files: StoreFiles
     private let legacyURL: URL?
 
     public init(
@@ -21,7 +14,7 @@ public final class LocalInvoiceStore {
         fileManager: FileManager = .default,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) {
-        self.fileManager = fileManager
+        self.files = StoreFiles(fileManager: fileManager)
         if let url {
             self.url = url
             self.legacyURL = nil
@@ -29,159 +22,111 @@ public final class LocalInvoiceStore {
             self.url = Self.defaultStoreURL(environment: environment)
             self.legacyURL = Self.legacyStoreURL(environment: environment)
         }
+        precondition(self.url.isFileURL, "a store is a file on this Mac")
     }
 
-    public static func defaultStoreURL(environment: [String: String]) -> URL {
-        let overrideKey = "INVOICEGEN_APP_STORE"
-        if let override = environment[overrideKey], !override.isEmpty {
-            return URL(fileURLWithPath: NSString(string: override).expandingTildeInPath)
-        }
-
-        return defaultAppStoreURL(environment: environment)
-    }
-
-    private static func defaultAppStoreURL(environment: [String: String]) -> URL {
-        #if os(macOS)
-        if let home = environment["HOME"], !home.isEmpty {
-            return URL(fileURLWithPath: NSString(string: home).expandingTildeInPath)
-                .appendingPathComponent("Documents", isDirectory: true)
-                .appendingPathComponent("InvoiceGen", isDirectory: true)
-                .appendingPathComponent("store.json")
-        }
-        if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            return documents
-                .appendingPathComponent("InvoiceGen", isDirectory: true)
-                .appendingPathComponent("store.json")
-        }
-        #endif
-
-        return xdgStoreURL(directoryName: "invoicegen-app", environment: environment)
-    }
-
-    private static func legacyStoreURL(environment: [String: String]) -> URL? {
-        if let override = environment["INVOICEGEN_APP_STORE"], !override.isEmpty {
-            return nil
-        }
-
-        #if os(macOS)
-        if let home = environment["HOME"], !home.isEmpty {
-            return URL(fileURLWithPath: NSString(string: home).expandingTildeInPath)
-                .appendingPathComponent("Library/Application Support/InvoiceGen", isDirectory: true)
-                .appendingPathComponent("store.json")
-        }
-        if let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first {
-            return appSupport
-                .appendingPathComponent("InvoiceGen", isDirectory: true)
-                .appendingPathComponent("store.json")
-        }
-        #endif
-
-        return nil
-    }
-
-    private static func xdgStoreURL(directoryName: String, environment: [String: String]) -> URL {
-        if let xdgDataHome = environment["XDG_DATA_HOME"], !xdgDataHome.isEmpty {
-            return URL(fileURLWithPath: NSString(string: xdgDataHome).expandingTildeInPath)
-                .appendingPathComponent(directoryName, isDirectory: true)
-                .appendingPathComponent("store.json")
-        }
-
-        return URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent(".local/share/\(directoryName)", isDirectory: true)
-            .appendingPathComponent("store.json")
-    }
-
+    /// Reads the store. A store that does not exist yet is an empty book. A store that is there
+    /// and cannot be read is an error and never an empty book, because the next save would then
+    /// replace someone's invoices with nothing.
     public func load() throws -> InvoiceBook {
         try migrateLegacyStoreIfNeeded()
-        guard fileManager.fileExists(atPath: url.path) else {
-            return .empty
-        }
-
-        let data = try Data(contentsOf: url)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        var book = try decoder.decode(InvoiceBook.self, from: data)
-        book.schemaVersion = InvoiceBook.currentSchemaVersion
-        book.refreshInvoiceStatuses()
-        return book
-    }
-
-    private func migrateLegacyStoreIfNeeded() throws {
-        guard !fileManager.fileExists(atPath: url.path),
-              let legacyURL,
-              fileManager.fileExists(atPath: legacyURL.path) else { return }
-
-        let data = try Data(contentsOf: legacyURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        var book = try decoder.decode(InvoiceBook.self, from: data)
-        book.schemaVersion = InvoiceBook.currentSchemaVersion
-        book.refreshInvoiceStatuses()
-        try save(book)
+        guard try files.itemExists(at: url) else { return .empty }
+        return try readBook(from: url)
     }
 
     public func save(_ book: InvoiceBook) throws {
         try book.validateForSave()
+        let data = try StoreCoding.encodeVerified(book)
+        try requireSizeWithinLimit(Int64(data.count), of: url)
 
-        let directory = url.deletingLastPathComponent()
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(book)
-        if fileManager.fileExists(atPath: url.path) {
-            let backupURL = url.appendingPathExtension("bak")
-            if fileManager.fileExists(atPath: backupURL.path) {
-                try fileManager.removeItem(at: backupURL)
-            }
-            try fileManager.copyItem(at: url, to: backupURL)
+        // Nothing on disk has been touched up to here.
+        try createDirectory(of: url)
+        if try files.itemExists(at: url) {
+            try backUpStore()
         }
         try data.write(to: url, options: [.atomic])
     }
 
+    /// Writes a copy of the store. The store is read first, so that a damaged one is not handed
+    /// out as a backup.
     public func exportStore(to destinationURL: URL) throws {
+        precondition(destinationURL.isFileURL)
         _ = try load()
         if url.standardizedFileURL == destinationURL.standardizedFileURL {
             return
         }
 
-        let directory = destinationURL.deletingLastPathComponent()
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-
-        if fileManager.fileExists(atPath: url.path) {
-            if fileManager.fileExists(atPath: destinationURL.path) {
-                try fileManager.removeItem(at: destinationURL)
-            }
-            try fileManager.copyItem(at: url, to: destinationURL)
+        try createDirectory(of: destinationURL)
+        if try files.itemExists(at: url) {
+            try files.replaceItem(at: destinationURL, withCopyOf: url)
         } else {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(InvoiceBook.empty)
+            let data = try StoreCoding.encodeVerified(.empty)
             try data.write(to: destinationURL, options: [.atomic])
         }
     }
 
     @discardableResult
     public func restoreStore(from sourceURL: URL) throws -> InvoiceBook {
-        let data = try Data(contentsOf: sourceURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        var restored = try decoder.decode(InvoiceBook.self, from: data)
-        restored.schemaVersion = InvoiceBook.currentSchemaVersion
-        restored.refreshInvoiceStatuses()
+        precondition(sourceURL.isFileURL)
+        // The whole backup is in memory before the save begins. It may be the very file that the
+        // save replaces with a new backup.
+        let restored = try readBook(from: sourceURL)
         try save(restored)
         return restored
     }
+}
 
-    public func update<T>(_ transform: (inout InvoiceBook) throws -> T) throws -> T {
-        var book = try load()
-        let result = try transform(&book)
-        try save(book)
-        return result
+private extension LocalInvoiceStore {
+    /// Versions before the store moved to Documents kept it in Application Support. The old file
+    /// stays where it is.
+    func migrateLegacyStoreIfNeeded() throws {
+        guard let legacyURL else { return }
+        guard try !files.itemExists(at: url) else { return }
+        guard try files.itemExists(at: legacyURL) else { return }
+        try save(readBook(from: legacyURL))
+    }
+
+    func readBook(from sourceURL: URL) throws -> InvoiceBook {
+        // Look at the size first, so that a wrong file is refused without reading it into memory.
+        try requireSizeWithinLimit(files.sizeBytes(at: sourceURL), of: sourceURL)
+        let data = try Data(contentsOf: sourceURL)
+
+        var book = try StoreCoding.decode(data)
+        book.schemaVersion = InvoiceBook.schemaVersionCurrent
+        book.refreshInvoiceStatuses()
+        return book
+    }
+
+    func requireSizeWithinLimit(_ sizeBytes: Int64, of fileURL: URL) throws {
+        guard sizeBytes <= Limits.storeSizeBytesMax else {
+            throw LocalInvoiceStoreError.storeTooLarge(path: fileURL.path, sizeBytes: sizeBytes)
+        }
+    }
+
+    /// Keeps the store that is about to be replaced.
+    ///
+    /// Only a store that can be read becomes the backup. When someone replaces a damaged store
+    /// with sample data or a restored file, the backup may hold the last good copy of their
+    /// invoices, so the damaged one is set aside under another name.
+    func backUpStore() throws {
+        let pathExtension = storeIsReadable() ? "bak" : "unreadable"
+        try files.replaceItem(at: url.appendingPathExtension(pathExtension), withCopyOf: url)
+    }
+
+    func storeIsReadable() -> Bool {
+        do {
+            _ = try readBook(from: url)
+            return true
+        } catch {
+            // The reason does not matter here. The person saw it when the store was loaded.
+            return false
+        }
+    }
+
+    func createDirectory(of fileURL: URL) throws {
+        try files.fileManager.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
     }
 }

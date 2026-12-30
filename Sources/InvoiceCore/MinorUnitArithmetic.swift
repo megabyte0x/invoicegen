@@ -1,51 +1,47 @@
-import Foundation
-
-public enum InvoiceAmountPolicy {
-    public static let maximumQuantity: Double = 1_000_000
-    public static let maximumMoneyMinorUnits: Int64 = 100_000_000_000
-
-    public static func lineAmountsAreCalculable(_ item: InvoiceLineItem) -> Bool {
-        item.quantity > 0
-            && item.quantity <= maximumQuantity
-            && item.quantity.isFinite
-            && item.unitPriceMinorUnits >= 0
-            && item.unitPriceMinorUnits <= maximumMoneyMinorUnits
-            && item.taxRatePercent >= 0
-            && item.taxRatePercent <= 100
-            && item.taxRatePercent.isFinite
-            && item.calculatedTotalMinorUnits != nil
-    }
-}
-
+/// Arithmetic on money, which is a count of minor units such as cents.
+///
+/// A result that does not fit is `nil`. It never wraps around or stops the app, because the
+/// operands can come straight out of a file that nobody has checked yet.
 public enum MinorUnitArithmetic {
+    /// Rounds half away from zero, as people do with cents.
     public static func roundedProduct(_ minorUnits: Int64, by multiplier: Double) -> Int64? {
-        let rounded = (Double(minorUnits) * multiplier).rounded()
-        let int64Minimum = -9_223_372_036_854_775_808.0
-        let int64MaximumPlusOne = 9_223_372_036_854_775_808.0
-        guard rounded.isFinite,
-              rounded >= int64Minimum,
-              rounded < int64MaximumPlusOne else { return nil }
-        return Int64(rounded)
+        let product = (Double(minorUnits) * multiplier).rounded(.toNearestOrAwayFromZero)
+        // Returns nil for a value outside of Int64, for infinity and for not-a-number.
+        return Int64(exactly: product)
     }
 
-    public static func sum<S: Sequence>(_ values: S) -> Int64? where S.Element == Int64 {
+    public static func sum<Values: Sequence>(
+        _ values: Values
+    ) -> Int64? where Values.Element == Int64 {
         var total: Int64 = 0
         for value in values {
-            let result = total.addingReportingOverflow(value)
-            guard !result.overflow else { return nil }
-            total = result.partialValue
+            guard let next = adding(total, value) else { return nil }
+            total = next
         }
         return total
     }
 
-    public static func adding(_ lhs: Int64, _ rhs: Int64) -> Int64? {
-        let result = lhs.addingReportingOverflow(rhs)
+    /// One amount that could not be calculated makes the sum unknown. Leaving it out would give a
+    /// total that looks right and is too small.
+    public static func sum<Values: Sequence>(
+        _ values: Values
+    ) -> Int64? where Values.Element == Int64? {
+        var total: Int64 = 0
+        for value in values {
+            guard let value else { return nil }
+            guard let next = adding(total, value) else { return nil }
+            total = next
+        }
+        return total
+    }
+
+    public static func adding(_ augend: Int64, _ addend: Int64) -> Int64? {
+        let result = augend.addingReportingOverflow(addend)
         return result.overflow ? nil : result.partialValue
     }
 
-    public static func subtracting(_ rhs: Int64, from lhs: Int64) -> Int64? {
-        let result = lhs.subtractingReportingOverflow(rhs)
+    public static func subtracting(_ subtrahend: Int64, from minuend: Int64) -> Int64? {
+        let result = minuend.subtractingReportingOverflow(subtrahend)
         return result.overflow ? nil : result.partialValue
     }
-
 }
