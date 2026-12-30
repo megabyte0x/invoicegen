@@ -27,7 +27,8 @@ enum StoreCoding {
         return book
     }
 
-    /// Encodes a book and proves that the bytes hold it, before anything replaces the store on disk.
+    /// Encodes a book and proves that the bytes hold it, before anything replaces the store on
+    /// disk.
     ///
     /// The proof cannot be that the two books are equal, because a date loses its fraction of a
     /// second on the way to disk. That is intended, and it is all that may be lost: the book that

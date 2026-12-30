@@ -131,9 +131,9 @@ extension AppModel {
 // MARK: - Automatic invoices
 
 extension AppModel {
-    /// Longest sleep between two checks. A date in a store can be thousands of years away, and
-    /// 584 years are already more nanoseconds than an integer holds. Waking once a day also notices when someone sets
-    /// the clock.
+    /// Longest sleep between two checks. A date in a store can be thousands of years away, and 584
+    /// years are already more nanoseconds than an integer holds. Waking once a day also notices
+    /// when someone sets the clock.
     private static let automaticGenerationDelaySecondsMax: TimeInterval = 86_400
 
     /// Shortest sleep after a failed save. The invoice is still due then, so without a pause the

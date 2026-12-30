@@ -17,7 +17,7 @@ struct InvoicePreviewView: View {
     @State private var scaleMode: PreviewScaleMode = .fitWidth
 
     /// Long enough for the sheet to be gone. Opening another app under a sheet leaves it stuck.
-    private static let sheetDismissalSeconds: TimeInterval = 0.15
+    private static let sheetDismissalDelay: Duration = .milliseconds(150)
 
     private var document: InvoiceDocument {
         InvoiceDocumentPaginator.paginate(invoice: invoice, book: book)
@@ -96,12 +96,13 @@ struct InvoicePreviewView: View {
         }
     }
 
-    private func dismissMailMethodSheet(then action: @escaping () -> Void) {
+    private func dismissMailMethodSheet(then action: @escaping @MainActor @Sendable () -> Void) {
         isChoosingMailMethod = false
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + Self.sheetDismissalSeconds,
-            execute: action
-        )
+        Task {
+            // Nobody cancels this task, so sleeping does not fail.
+            try? await Task.sleep(for: Self.sheetDismissalDelay)
+            action()
+        }
     }
 
     private func mailInvoiceWithMailApp() {

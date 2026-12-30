@@ -35,6 +35,7 @@ struct WindowCloseGuard: NSViewRepresentable {
             self.model = model
         }
 
+        @MainActor
         func install(on window: NSWindow?) {
             guard let window else {
                 uninstall()
@@ -52,6 +53,7 @@ struct WindowCloseGuard: NSViewRepresentable {
             precondition(previousDelegate !== self, "passing on to itself would never end")
         }
 
+        @MainActor
         func uninstall() {
             if let window, window.delegate === self {
                 window.delegate = previousDelegate
