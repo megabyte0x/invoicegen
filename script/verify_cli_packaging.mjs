@@ -31,16 +31,17 @@ import {
     repositoryDirectory,
     runMain,
 } from './shared.mjs';
+import { verifyLauncher } from './verify_npm_launcher.mjs';
 
 await runMain(main);
 
-function main() {
+async function main() {
     const version = readCargoVersion();
     verifyVersionsAgree(version);
     verifyTag(version);
     verifyWrapperPackage();
     for (const platform of platforms) verifyPlatformPackage(platform);
-    verifyLauncher();
+    await verifyLauncher();
     verifyFormula(version);
     verifySiteSources();
     verifySiteVersionFallback(version);
@@ -115,12 +116,6 @@ function verifyCommonFields(manifest, directoryName) {
         { type: 'git', url: 'git+ssh://git@github.com/megabyte0x/invoicegen.git' },
         `the repository of ${name}`,
     );
-}
-
-function verifyLauncher() {
-    const launcher = readText(join(repositoryDirectory, 'npm/invoicegen/bin/invoicegen.js'));
-    assert(launcher.startsWith('#!/usr/bin/env node'), 'npm must be able to run the launcher');
-    assert(launcher.includes('spawnSync'), 'the launcher must start the native binary');
 }
 
 function verifyFormula(version) {
