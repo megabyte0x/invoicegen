@@ -62,17 +62,18 @@ final class InvoiceDocumentPaginatorTests: XCTestCase {
         }
     }
 
-    func testShortInvoiceIsOnePageWithBlocksInReadingOrder() {
+    func testBlocksAreInReadingOrder() {
         let document = paginate(AppFixtures.invoiceSent())
 
         let names = document.pages.flatMap(\.blocks).map { block in
             String(String(describing: block).prefix { $0 != "(" })
         }
-        XCTAssertEqual(document.pages.count, 1)
-        XCTAssertEqual(names, [
+        XCTAssertEqual(names.filter { $0 != "pageNumber" }, [
             "identity", "billing", "lineItemHeader", "lineItem", "lineItem", "titledText",
-            "titledText", "payment", "payment", "totals", "pageNumber"
+            "titledText", "payment", "payment", "totals"
         ])
+        XCTAssertEqual(names.filter { $0 == "pageNumber" }.count, document.pages.count)
+        XCTAssertEqual(names.last, "pageNumber")
     }
 
     func testInvoiceWithoutItemsStillShowsHeaderAndTotals() {

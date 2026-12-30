@@ -35,7 +35,7 @@ enum AppFixtures {
         )
     }
 
-    /// Every section filled in, on one page.
+    /// Every section filled in.
     static func invoiceSent() -> Invoice {
         Invoice(
             id: invoiceSentID,
