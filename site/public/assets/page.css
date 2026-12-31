@@ -234,6 +234,13 @@ td:not(:first-child) {
     }
 }
 
+/* The contents stand above the text here, and are not a part of its first section. */
+@media (max-width: 980px) {
+    .content > .toc {
+        margin-bottom: 32px;
+    }
+}
+
 @media (max-width: 860px) {
     .grid {
         grid-template-columns: minmax(0, 1fr);
