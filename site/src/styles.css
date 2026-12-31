@@ -837,29 +837,82 @@
     }
 }
 
+/*
+ * On a phone, the invoice has to be in view when a command changes it. So the commands are set
+ * tighter, and the sheet leaves out the small print of the page.
+ */
 @media (max-width: 480px) {
-    .sheet-row {
-        grid-template-columns: minmax(0, 1fr) 2em 5.8em;
+    .command {
+        gap: 2px 12px;
+        padding-block: 8px;
     }
 
+    .command + .command {
+        margin-top: 0;
+    }
+
+    .command code {
+        font-size: 0.71875rem;
+        line-height: 1.5;
+    }
+
+    .terminal {
+        padding: 8px;
+    }
+
+    .terminal-foot {
+        margin-top: 4px;
+        padding-top: 4px;
+        font-size: 0.8125rem;
+        line-height: 1.35;
+    }
+
+    .wire {
+        height: 12px;
+    }
+
+    .sheet {
+        padding: 16px;
+    }
+
+    .sheet-detail,
     .sheet-price {
         display: none;
     }
 
+    .sheet-row {
+        grid-template-columns: minmax(0, 1fr) 2em 5.8em;
+        padding-block: 7px;
+    }
+
     .sheet-business {
-        font-size: 1.0625rem;
+        font-size: 1rem;
     }
 
     .sheet-title {
-        font-size: 1.375rem;
+        font-size: 1.125rem;
     }
 
     .sheet-top {
-        padding-bottom: 14px;
+        padding-bottom: 10px;
     }
 
     .sheet-billing {
-        padding: 14px 0 16px;
+        align-items: end;
+        padding: 10px 0 12px;
+    }
+
+    .sheet-dates {
+        white-space: nowrap;
+    }
+
+    .sheet-totals {
+        gap: 2px;
+        padding-top: 10px;
+    }
+
+    .sheet-totals .sheet-balance {
+        padding-top: 6px;
     }
 }
 
