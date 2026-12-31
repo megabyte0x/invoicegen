@@ -1,0 +1,354 @@
+/**
+ * What the home page and the static pages share: colors, type, header, buttons and footer. The
+ * home page gets it through src/styles.css, the static pages link it.
+ *
+ * The colors are those of the app icon: its green, its mint, and its orange. The orange marks only
+ * what has just changed.
+ *
+ * Vercel tells browsers to keep /assets for a year. The static pages name this file with ?v=, so
+ * raise that number in them after a change here.
+ */
+
+:root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --field: #eff5f3;
+    --surface: #ffffff;
+    --ink: #0a1f1c;
+    --muted: #46605b;
+    --line: #d8e3e0;
+    --line-strong: #a9beb8;
+    --brand: #03534c;
+    --brand-hover: #023c37;
+    --on-brand: #ffffff;
+    --mint: #38c8af;
+    --mark: #e55d21;
+    --terminal: #052b27;
+    --terminal-line: #17453f;
+    --shadow: 0 2px 4px rgba(3, 60, 55, 0.05), 0 32px 64px -24px rgba(3, 60, 55, 0.28);
+    --font-sans: 'Satoshi', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --gutter: 24px;
+}
+
+html.dark {
+    color-scheme: dark;
+    --bg: #081210;
+    --field: #0d1c19;
+    --surface: #112420;
+    --ink: #ebf4f1;
+    --muted: #a0b8b2;
+    --line: #1d352f;
+    --line-strong: #41625a;
+    --brand: #58d7bd;
+    --brand-hover: #82e6d1;
+    --on-brand: #052b27;
+    --mark: #ff7f45;
+    --terminal: #04100e;
+    --terminal-line: #1d352f;
+    --shadow: 0 32px 64px -24px rgba(0, 0, 0, 0.7);
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 96px;
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    min-width: 320px;
+    color: var(--ink);
+    background: var(--bg);
+    font: 1.0625rem/1.6 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+    color: #052b27;
+    background: #9fe9da;
+}
+
+h1,
+h2,
+h3 {
+    font-weight: 700;
+    text-wrap: balance;
+}
+
+h1,
+h2 {
+    letter-spacing: -0.03em;
+}
+
+p,
+dd,
+li {
+    text-wrap: pretty;
+}
+
+a {
+    color: inherit;
+}
+
+button,
+a {
+    -webkit-tap-highlight-color: transparent;
+}
+
+button {
+    font: inherit;
+    cursor: pointer;
+}
+
+:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 3px;
+    border-radius: 4px;
+}
+
+svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+}
+
+img {
+    display: block;
+    max-width: 100%;
+}
+
+code,
+pre {
+    font-family: var(--font-mono);
+}
+
+.wrap {
+    width: min(100% - 2 * var(--gutter), 1180px);
+    margin-inline: auto;
+}
+
+.site-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+}
+
+.site-header .wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    min-height: 64px;
+}
+
+.brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+}
+
+/* The picture has an empty edge around the icon, and this brings the icon to the margin. */
+.brand img {
+    margin-left: -4px;
+}
+
+.nav-links {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    font-size: 0.9375rem;
+    font-weight: 500;
+}
+
+.nav-links a:not(.button) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--muted);
+    text-decoration: none;
+    transition: color 160ms ease;
+}
+
+.nav-links a[aria-current] {
+    color: var(--ink);
+}
+
+.theme-toggle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-inline: -12px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--muted);
+    background: none;
+}
+
+.theme-toggle svg {
+    width: 18px;
+    height: 18px;
+}
+
+.sun-icon,
+html.dark .moon-icon {
+    display: none;
+}
+
+html.dark .sun-icon {
+    display: block;
+}
+
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 22px;
+    border: 1px solid var(--brand);
+    border-radius: 10px;
+    color: var(--on-brand);
+    background: var(--brand);
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+        background-color 160ms ease,
+        border-color 160ms ease,
+        transform 160ms var(--ease-out);
+}
+
+.button:active {
+    transform: scale(0.97);
+}
+
+.button.small {
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-size: 0.9375rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .nav-links a:not(.button):hover,
+    .theme-toggle:hover,
+    .footer-links a:hover,
+    .footer-meta a:hover {
+        color: var(--ink);
+    }
+
+    .button:hover {
+        border-color: var(--brand-hover);
+        background: var(--brand-hover);
+    }
+}
+
+.site-footer {
+    padding: 64px 0 40px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.9375rem;
+}
+
+.footer-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+    gap: 40px 32px;
+}
+
+.footer-lede .brand {
+    color: var(--ink);
+}
+
+.footer-lede p {
+    max-width: 30ch;
+    margin-top: 8px;
+}
+
+.footer-title {
+    color: var(--ink);
+    font-weight: 700;
+}
+
+.footer-links {
+    margin-top: 6px;
+    list-style: none;
+}
+
+.footer-links a {
+    display: inline-block;
+    padding: 5px 0;
+    text-decoration: none;
+    transition: color 160ms ease;
+}
+
+.footer-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px 32px;
+    margin-top: 56px;
+}
+
+.footer-meta nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+}
+
+.footer-meta a {
+    text-underline-offset: 0.2em;
+    transition: color 160ms ease;
+}
+
+@media (max-width: 860px) {
+    .footer-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .footer-lede {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 720px) {
+    :root {
+        --gutter: 18px;
+    }
+
+    .nav-links {
+        gap: 20px;
+    }
+
+    /* What these lead to is further down the page or in the footer. */
+    .nav-links a.nav-wide:not(.button) {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    .button:active {
+        transform: none;
+    }
+}

@@ -17,9 +17,12 @@
     <meta name="twitter:title" content="InvoiceGen launch kit for product directories" />
     <meta name="twitter:description" content="Copy-ready InvoiceGen launch assets for Product Hunt, Peerlist, Uneed, TinyLaunch, software directories, newsletters, and community posts." />
     <meta name="twitter:image" content="https://invoicegen.megabyte.sh/assets/invoicegen-social-preview.png" />
-    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/assets/favicon.svg?v=2" type="image/svg+xml" />
     <script src="/assets/theme.js"></script>
-    <link rel="stylesheet" href="/assets/seo-page.css" />
+    <link rel="preconnect" href="https://api.fontshare.com" />
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&amp;display=swap" />
+    <link rel="stylesheet" href="/assets/site.css?v=1" />
+    <link rel="stylesheet" href="/assets/page.css?v=1" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -35,29 +38,23 @@
     </script>
   </head>
   <body>
-    <header class="wrap site-top">
-      <a class="brand" href="/" aria-label="InvoiceGen home"><img src="/assets/invoicegen-logo-128.png" alt="" width="34" height="34" /> InvoiceGen</a>
-      <nav class="top-links" aria-label="Resource navigation">
-        <a href="/cli">CLI</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/docs/local-first-invoicing">Local-first guide</a>
-        <a href="/docs/backup-restore">Backup guide</a>
-        <a href="/changelog">Changelog</a>
-        <a href="/open-source-invoice-generator">Open source</a>
-        <a href="/alternatives/manta">Manta alternative</a>
-        <a href="/alternatives/invoice-ninja">Invoice Ninja alternative</a>
-        <a href="/offline-invoice-generator-mac">Offline Mac</a>
-        <a href="/launch-kit">Launch kit</a>
-        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark and light theme">
-          <span aria-hidden="true">◐</span>
-          <span data-theme-label>Dark theme</span>
-        </button>
-        <a class="button" href="https://github.com/megabyte0x/invoicegen/releases/download/v__INVOICEGEN_VERSION__/InvoiceGen-__INVOICEGEN_VERSION__.dmg">Download</a>
-      </nav>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="InvoiceGen home"><img src="/assets/invoicegen-logo-128.png" alt="" width="36" height="36" />InvoiceGen</a>
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="/docs">Docs</a>
+          <a class="nav-wide" href="/cli">CLI</a>
+          <a class="nav-wide" href="/changelog">Changelog</a>
+          <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark and light theme">
+            <svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
+            <svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
+          </button>
+          <a class="button small" href="https://github.com/megabyte0x/invoicegen/releases/download/v__INVOICEGEN_VERSION__/InvoiceGen-__INVOICEGEN_VERSION__.dmg">Download</a>
+        </nav>
+      </div>
     </header>
     <main>
       <section class="wrap hero">
-        <p class="eyebrow">Launch and directory assets</p>
         <h1>Copy-ready assets for InvoiceGen backlink submissions.</h1>
         <p class="lede">Use this launch kit when submitting InvoiceGen to Product Hunt, Peerlist Launchpad, Uneed, TinyLaunch, SaaSHub, open-source directories, Mac app roundups, Rust CLI catalogs, and community feedback threads.</p>
         <div class="grid"><article class="card"><strong>Tagline</strong><p>Local-first macOS invoicing with a Rust CLI.</p></article>
@@ -65,7 +62,7 @@
 <article class="card"><strong>Repository</strong><p><a href="https://github.com/megabyte0x/invoicegen">github.com/megabyte0x/invoicegen</a></p></article></div>
       </section>
       <article class="wrap content">
-        <nav class="toc"><a href="#copy">Directory copy</a><a href="#screenshots">Screenshots</a><a href="#targets">Best target URLs</a><a href="#community">Community copy</a></nav>
+        <nav class="toc" aria-label="On this page"><a href="#copy">Directory copy</a><a href="#screenshots">Screenshots</a><a href="#targets">Best target URLs</a><a href="#community">Community copy</a></nav>
 <h2 id="copy">Directory copy</h2>
 <h3>One-line summary</h3>
 <p>InvoiceGen is a free, open-source, local-first macOS invoicing app with a Rust CLI for private, scriptable invoice workflows.</p>
@@ -86,8 +83,48 @@
     </main>
     <footer class="site-footer">
       <div class="wrap">
-        <p>Last updated: __INVOICEGEN_DATE_MODIFIED__. InvoiceGen is free, open source, Apache-2.0 licensed software by <a href="https://github.com/megabyte0x">megabyte0x</a>.</p>
-        <p><a href="https://github.com/megabyte0x/invoicegen">GitHub repository</a> · <a href="/SKILL.md">Agent workflow</a> · <a href="https://www.apache.org/licenses/LICENSE-2.0">License</a></p>
+        <div class="footer-grid">
+          <div class="footer-lede">
+            <a class="brand" href="/"><img src="/assets/invoicegen-logo-128.png" alt="" width="36" height="36" />InvoiceGen</a>
+            <p>Invoices for your Mac, kept on your Mac.</p>
+          </div>
+          <nav aria-label="Product">
+            <p class="footer-title">Product</p>
+            <ul class="footer-links">
+              <li><a href="/#features">Features</a></li>
+              <li><a href="/#faq">FAQ</a></li>
+              <li><a href="/cli">CLI</a></li>
+              <li><a href="/privacy">Privacy</a></li>
+            </ul>
+          </nav>
+          <nav aria-label="Guides">
+            <p class="footer-title">Guides</p>
+            <ul class="footer-links">
+              <li><a href="/docs">Documentation</a></li>
+              <li><a href="/docs/local-first-invoicing">Local-first guide</a></li>
+              <li><a href="/docs/backup-restore">Backup guide</a></li>
+              <li><a href="/launch-kit">Launch kit</a></li>
+              <li><a href="/changelog">Changelog</a></li>
+            </ul>
+          </nav>
+          <nav aria-label="Alternatives">
+            <p class="footer-title">Alternatives</p>
+            <ul class="footer-links">
+              <li><a href="/alternatives/manta">Manta alternative</a></li>
+              <li><a href="/alternatives/invoice-ninja">Invoice Ninja alternative</a></li>
+              <li><a href="/offline-invoice-generator-mac">Offline Mac</a></li>
+              <li><a href="/open-source-invoice-generator">Open source</a></li>
+            </ul>
+          </nav>
+        </div>
+        <div class="footer-meta">
+          <p>Last updated: __INVOICEGEN_DATE_MODIFIED__. InvoiceGen is free, open source, Apache-2.0 licensed software by <a href="https://github.com/megabyte0x">megabyte0x</a>.</p>
+          <nav aria-label="Source">
+            <a href="https://github.com/megabyte0x/invoicegen">GitHub repository</a>
+            <a href="/SKILL.md">Agent guide</a>
+            <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0 license</a>
+          </nav>
+        </div>
       </div>
     </footer>
   </body>
