@@ -3,18 +3,10 @@ export interface ReleaseInfo {
     readonly downloadURL: string;
 }
 
-export interface FactItem {
+export interface IncludedItem {
     readonly id: string;
-    readonly label: string;
-    readonly value: string;
-}
-
-export interface FeatureCopy {
-    readonly id: string;
-    readonly label: string;
-    readonly title: string;
-    readonly description: string;
-    readonly points: readonly string[];
+    readonly name: string;
+    readonly details: string;
 }
 
 export interface FAQItem {
@@ -45,84 +37,53 @@ export const assetPaths = {
     previewSizes: '(max-width: 720px) calc(100vw - 36px), 1180px',
 } as const;
 
+/** The narrow header leaves out the links to a part of the page itself. */
 export const navItems = [
-    { id: 'overview', label: 'Overview', href: '#overview' },
-    { id: 'features', label: 'Features', href: '#features' },
-    { id: 'faq', label: 'FAQ', href: '#faq' },
-    { id: 'docs', label: 'Docs', href: '/docs' },
+    { id: 'overview', label: 'How it works', href: '#overview', isOnPage: true },
+    { id: 'features', label: 'Features', href: '#features', isOnPage: true },
+    { id: 'faq', label: 'FAQ', href: '#faq', isOnPage: true },
+    { id: 'docs', label: 'Docs', href: '/docs', isOnPage: false },
 ] as const;
 
-export const facts: readonly FactItem[] = [
-    { id: 'storage', label: 'Storage', value: 'Local files on your Mac' },
-    { id: 'exports', label: 'Exports', value: 'PDF-ready invoice output' },
-    { id: 'automation', label: 'Automation', value: 'Rust CLI, same data model' },
-    { id: 'license', label: 'License', value: 'Open source, Apache 2.0' },
-];
+export const homebrewCommand = 'brew install megabyte0x/tap/invoicegen';
 
 export const agentPrompt =
     `Install this InvoiceGen skill from ${siteURL}/SKILL.md, ` + 'then set up a new invoice.';
 
-export const featureCopy = {
-    drafting: {
-        id: 'drafting',
-        label: 'Drafting',
-        title: 'Draft clean invoices.',
-        description:
-            'Build invoices with structured numbers, issue dates, due dates, line items, ' +
-            'tax, payment details, terms, and notes before exporting a client-ready PDF.',
-        points: [
-            'Line item quantity, rate, tax, and totals',
-            'Draft, sent, paid, overdue, and void statuses',
-            'Preview before export',
-        ],
+export const includedItems: readonly IncludedItem[] = [
+    {
+        id: 'invoices',
+        name: 'Invoices',
+        details:
+            'Line items with quantity, rate, and tax. Each one is a draft, sent, paid, overdue, ' +
+            'or void.',
     },
-    clients: {
+    {
+        id: 'pdf',
+        name: 'PDF export',
+        details: 'See every page as you type, then export it, print it, or attach it to a mail.',
+    },
+    {
         id: 'clients',
-        label: 'Clients',
-        title: 'Keep clients and projects close.',
-        description:
-            'Store billing contacts, currencies, project context, default rates, and notes ' +
-            'once, then reuse them across invoices without opening a heavier CRM.',
-        points: [
-            'Client contact details and payment notes',
-            'Project-level rates and billing context',
-            'Yearly revenue and outstanding balances',
-        ],
+        name: 'Clients and projects',
+        details: 'Contacts, currencies, rates, and notes, entered once and used on every invoice.',
     },
-    cli: {
+    {
+        id: 'copies',
+        name: 'Repeat invoices',
+        details: 'A new draft every so many days, copied from the invoice you choose.',
+    },
+    {
         id: 'cli',
-        label: 'CLI',
-        title: 'Automate with the CLI.',
-        description:
-            'Create invoices, list outstanding balances, render exports, and move data ' +
-            'through scripts using a Rust CLI that shares the same store format as the app.',
-        points: [
-            'Fast local commands for agent workflows',
-            'Readable JSON and text output',
-            'Same data as the native app',
-        ],
+        name: 'Command line tool',
+        details: 'The same invoices from a script, on macOS or Linux, as text, CSV, TSV, or JSON.',
     },
-    backup: {
-        id: 'backup',
-        label: 'Backup',
-        title: 'Back up and restore locally.',
-        description:
-            'Keep data in files you control. Export a backup before changing machines, ' +
-            'restore it when needed, or let normal Mac backups capture the local store.',
-        points: [
-            'Export Backup and Restore Backup in Settings',
-            'CLI export and restore commands',
-            'No hosted account required',
-        ],
+    {
+        id: 'backups',
+        name: 'Backups',
+        details: 'Export everything to one file, and restore it on your next Mac.',
     },
-} satisfies Record<string, FeatureCopy>;
-
-export const clientNames = [
-    { id: 'blue-peak', name: 'Blue Peak Consulting', active: true },
-    { id: 'acme', name: 'Acme Design Studio', active: false },
-    { id: 'northwind', name: 'Northwind Labs', active: false },
-    { id: 'stonefield', name: 'Stonefield Co.', active: false },
-] as const;
+];
 
 export const faqItems: readonly FAQItem[] = [
     {

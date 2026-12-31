@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react';
-import { FAQ } from './components/FAQ';
 import { DefinitionSection, ResourcesSection } from './components/CrawlableSections';
-import { FeatureFlow } from './components/FeatureFlow';
+import { FAQ } from './components/FAQ';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
-import { Overview } from './components/Overview';
+import { Included } from './components/Included';
+import { SharedStore } from './components/SharedStore';
 import type { ReleaseInfo } from './data/siteContent';
 import { useLatestRelease } from './hooks/useLatestRelease';
 import { useTheme } from './hooks/useTheme';
@@ -21,11 +21,13 @@ export function Homepage({ release, onToggleTheme }: HomepageProps): ReactElemen
             <Header onToggleTheme={onToggleTheme} downloadURL={release.downloadURL} />
             <main id="top">
                 <Hero release={release} />
-                <Overview />
-                <DefinitionSection />
-                <FeatureFlow />
-                <FAQ />
-                <ResourcesSection />
+                <SharedStore />
+                <Included downloadURL={release.downloadURL} />
+                <div className="wrap">
+                    <FAQ />
+                    <DefinitionSection />
+                    <ResourcesSection />
+                </div>
             </main>
             <Footer />
         </>

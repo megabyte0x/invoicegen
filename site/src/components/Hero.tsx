@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
-import { agentPrompt, assetPaths, brandName, type ReleaseInfo } from '../data/siteContent';
-import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
+import { assetPaths, brandName, homebrewCommand, type ReleaseInfo } from '../data/siteContent';
+import { CopyCommand } from './CopyCommand';
 
 interface HeroProps {
     readonly release: ReleaseInfo;
@@ -9,42 +9,25 @@ interface HeroProps {
 const previewDescription =
     'InvoiceGen macOS workspace showing an invoice editor beside a multi-page invoice preview';
 
-const promptId = 'hero-agent-prompt';
-
 export function Hero({ release }: HeroProps): ReactElement {
-    const { copiedId, copy } = useCopyToClipboard();
-    const copyButtonLabel = copiedId === promptId ? 'Copied' : 'Copy prompt';
-
     return (
-        <section className="hero" aria-labelledby="hero-title">
-            <div className="hero-copy">
-                <img className="hero-icon" src={assetPaths.logo} alt="" width="84" height="84" />
-                <p className="lead-line">{brandName} for macOS.</p>
-                <h1 id="hero-title">Local-first invoices, built for your Mac.</h1>
+        <section className="hero wrap" aria-labelledby="hero-title">
+            <h1 id="hero-title">Local-first invoices, built for your Mac.</h1>
+            <div className="hero-intro">
                 <p className="hero-subtitle">
-                    A focused native workspace for clients, projects, payment details, invoices, and
-                    PDF-ready exports. No account, no hosted backend.
+                    Write an invoice, check the page, and export the PDF. Your clients and your
+                    numbers stay in a file on your Mac, with no account and no server.
                 </p>
-                <div className="actions" aria-label="Primary actions">
+                <div className="actions">
                     <a className="button primary" href={release.downloadURL}>
-                        <span>Download for macOS</span>
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M5 12h14" />
-                            <path d="m12 5 7 7-7 7" />
-                        </svg>
+                        Download for macOS
                     </a>
-                    <button
-                        className="button secondary"
-                        type="button"
-                        onClick={() => void copy(promptId, agentPrompt)}
-                    >
-                        {copyButtonLabel}
-                    </button>
+                    <CopyCommand text={homebrewCommand} label="the Homebrew command" />
                 </div>
-                <div className="download-meta">
-                    <span>{release.versionLabel}</span>
-                    <span>macOS 14.0+ required</span>
-                </div>
+                <p className="download-meta">
+                    {release.versionLabel}, free, for macOS 14 or newer. Homebrew installs the
+                    command line tool.
+                </p>
             </div>
             <PreviewPicture />
         </section>

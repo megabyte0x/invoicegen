@@ -30,11 +30,8 @@ export function FAQ(): ReactElement {
     }
 
     return (
-        <section className="faq-section" id="faq" aria-labelledby="faq-title">
-            <div className="feature-heading">
-                <p className="section-label">FAQ</p>
-                <h2 id="faq-title">Practical details before you install.</h2>
-            </div>
+        <section className="reference" id="faq" aria-labelledby="faq-title">
+            <h2 id="faq-title">Before you install</h2>
             <div className="faq-list">
                 {faqItems.map((item) => {
                     const isOpen = openItemId === item.id;
@@ -50,14 +47,14 @@ export function FAQ(): ReactElement {
                                 onClick={(event) => toggleItem(event, item.id, isOpen)}
                             >
                                 <span>{item.question}</span>
-                                <span className="faq-icon" aria-hidden="true">
-                                    <svg viewBox="0 0 24 24">
-                                        <path d="m6 9 6 6 6-6" />
-                                    </svg>
-                                </span>
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="m6 9 6 6 6-6" />
+                                </svg>
                             </button>
                             <div className="faq-answer" id={answerId}>
-                                <div className="faq-answer-inner">{item.answer}</div>
+                                <div className="faq-answer-inner">
+                                    <p>{item.answer}</p>
+                                </div>
                             </div>
                         </div>
                     );

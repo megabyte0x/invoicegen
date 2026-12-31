@@ -1,0 +1,247 @@
+/* The static pages: a heading, a few short facts, and a text with its contents beside it. */
+
+.hero {
+    padding-block: clamp(40px, 6vw, 72px) clamp(40px, 5vw, 56px);
+}
+
+h1 {
+    max-width: 17em;
+    font-size: clamp(2.25rem, 5vw, 3.75rem);
+    line-height: 1.04;
+}
+
+.lede {
+    max-width: 40em;
+    margin-top: 20px;
+    color: var(--muted);
+    font-size: clamp(1.0625rem, 1.6vw, 1.25rem);
+    line-height: 1.5;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px 40px;
+}
+
+.hero .grid {
+    margin-top: 48px;
+}
+
+.card {
+    min-width: 0;
+    padding-top: 14px;
+    border-top: 2px solid var(--ink);
+    overflow-wrap: anywhere;
+}
+
+.card p {
+    margin-top: 6px;
+    color: var(--muted);
+}
+
+.content {
+    padding-block: clamp(40px, 5vw, 56px) clamp(72px, 9vw, 120px);
+}
+
+.content::before {
+    display: block;
+    height: 1px;
+    margin-bottom: 40px;
+    background: var(--line);
+    content: '';
+}
+
+.content > *,
+.content section > * {
+    margin-top: 16px;
+}
+
+.content > :first-child,
+.content > .toc + *,
+.content section > :first-child {
+    margin-top: 0;
+}
+
+.content section + section {
+    margin-top: 56px;
+}
+
+.content :is(p, ul, ol) {
+    max-width: 68ch;
+}
+
+.content :is(ul, ol) {
+    display: grid;
+    gap: 8px;
+    padding-left: 1.3em;
+}
+
+.content li::marker {
+    color: var(--muted);
+}
+
+.content h2 {
+    margin-top: 56px;
+    font-size: clamp(1.5rem, 2.6vw, 2rem);
+    line-height: 1.15;
+}
+
+.content h3 {
+    margin-top: 32px;
+    font-size: 1.1875rem;
+    letter-spacing: -0.01em;
+}
+
+.content h3 + p {
+    margin-top: 6px;
+}
+
+:is(.content, .lede, .card) a {
+    text-decoration-color: var(--line-strong);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    overflow-wrap: anywhere;
+    transition: text-decoration-color 160ms ease;
+}
+
+.toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 24px;
+}
+
+.hero .toc {
+    margin-top: 24px;
+}
+
+.toc a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    color: var(--muted);
+}
+
+.content .toc a {
+    text-decoration: none;
+}
+
+:not(pre) > code {
+    padding: 0.12em 0.36em;
+    border-radius: 5px;
+    background: var(--field);
+    font-size: 0.875em;
+    overflow-wrap: anywhere;
+}
+
+pre {
+    max-width: 100%;
+    padding: 20px;
+    overflow: auto;
+    border: 1px solid var(--terminal-line);
+    border-radius: 12px;
+    color: #e4f3ef;
+    background: var(--terminal);
+    font-size: 0.875rem;
+    line-height: 1.6;
+}
+
+.table-region {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+}
+
+table {
+    width: 100%;
+    min-width: 600px;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+th,
+td {
+    padding: 14px 24px 14px 0;
+    border-bottom: 1px solid var(--line);
+    vertical-align: baseline;
+}
+
+thead th {
+    padding-block: 10px;
+    border-bottom: 2px solid var(--ink);
+    font-size: 0.9375rem;
+}
+
+td:not(:first-child) {
+    color: var(--muted);
+}
+
+.table-scroll-hint {
+    display: none;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.note {
+    margin-top: 40px;
+    padding: 18px 20px;
+    border-radius: 12px;
+    background: var(--field);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    :is(.content, .lede, .card) a:hover {
+        text-decoration-color: currentColor;
+    }
+
+    .toc a:hover {
+        color: var(--ink);
+    }
+}
+
+/* The contents stay in view beside the text. */
+@media (min-width: 981px) {
+    .content:has(> .toc) {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 8fr);
+        column-gap: 64px;
+    }
+
+    .content:has(> .toc)::before {
+        grid-column: 1 / -1;
+    }
+
+    .content:has(> .toc) > * {
+        grid-column: 2;
+        min-width: 0;
+    }
+
+    .content > .toc {
+        position: sticky;
+        top: 96px;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        grid-row: 2 / span 80;
+        align-self: start;
+        margin-top: -8px;
+    }
+
+    .content:has(> .toc) > .toc {
+        grid-column: 1;
+    }
+}
+
+@media (max-width: 860px) {
+    .grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .card {
+        padding-top: 12px;
+    }
+}
+
+@media (max-width: 720px) {
+    .table-scroll-hint {
+        display: block;
+    }
+}

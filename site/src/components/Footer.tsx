@@ -32,38 +32,31 @@ const footerGroups = [
     },
 ] as const;
 
-const githubIconPath =
-    'M12 .5a12 12 0 0 0-3.8 23.39c.6.11.82-.26.82-.58v-2.08c-3.34.73-4.04-1.42-4.04-1.42-.55' +
-    '-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.21.09 1.85 1.24 1.85 1.24 1.07 1.84 ' +
-    '2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24' +
-    '-3.22-.12-.3-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.4 11.4 0 0 1 6.01 0c2.29-1.55 3.3' +
-    '-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 ' +
-    '5.92.43.37.81 1.1.81 2.22v3.3c0 .32.22.69.83.57A12 12 0 0 0 12 .5Z';
-
+/** The static pages have the same footer, written out in site/public. */
 export function Footer(): ReactElement {
     return (
-        <footer>
-            <div className="footer-inner">
-                <div className="footer-shell">
-                    <FooterLede />
-                    <div className="footer-grid">
-                        {footerGroups.map((group) => (
-                            <nav
-                                key={group.title}
-                                className="footer-column"
-                                aria-label={group.title}
-                            >
-                                <p>{group.title}</p>
-                                <div className="footer-links">
-                                    {group.links.map((link) => (
-                                        <a key={link.href} href={link.href}>
-                                            {link.label}
-                                        </a>
-                                    ))}
-                                </div>
-                            </nav>
-                        ))}
+        <footer className="site-footer">
+            <div className="wrap">
+                <div className="footer-grid">
+                    <div className="footer-lede">
+                        <a className="brand" href="#top">
+                            <img src={assetPaths.logo} alt="" width="36" height="36" />
+                            {brandName}
+                        </a>
+                        <p>Invoices for your Mac, kept on your Mac.</p>
                     </div>
+                    {footerGroups.map((group) => (
+                        <nav key={group.title} aria-label={group.title}>
+                            <p className="footer-title">{group.title}</p>
+                            <ul className="footer-links">
+                                {group.links.map((link) => (
+                                    <li key={link.href}>
+                                        <a href={link.href}>{link.label}</a>
+                                    </li>
+                                ))}
+                            </ul>
+                        </nav>
+                    ))}
                 </div>
                 <FooterMeta />
             </div>
@@ -71,45 +64,15 @@ export function Footer(): ReactElement {
     );
 }
 
-function FooterLede(): ReactElement {
-    return (
-        <div className="footer-lede">
-            <div className="footer-brand">
-                <img src={assetPaths.logo} alt="" width="28" height="28" />
-                <span>{brandName}</span>
-            </div>
-            <p className="footer-summary">
-                Native macOS invoicing with local storage, backup control, and a CLI that speaks the
-                same data model.
-            </p>
-            <div className="footer-pills" aria-label="Product highlights">
-                <span>Native macOS</span>
-                <span>Local-first</span>
-                <span>Apache 2.0</span>
-            </div>
-        </div>
-    );
-}
-
 function FooterMeta(): ReactElement {
     return (
         <div className="footer-meta">
-            <p>&copy; 2026 {brandName}. Native macOS invoice generation, kept local.</p>
-            <div className="footer-meta-links">
-                <a className="github-link" href={repositoryURL} target="_blank" rel="noopener">
-                    <svg className="github-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d={githubIconPath} />
-                    </svg>
-                    GitHub
-                </a>
-                <a
-                    href="https://www.apache.org/licenses/LICENSE-2.0"
-                    target="_blank"
-                    rel="noopener"
-                >
-                    License
-                </a>
-            </div>
+            <p>&copy; 2026 {brandName}</p>
+            <nav aria-label="Source">
+                <a href={repositoryURL}>GitHub repository</a>
+                <a href="/SKILL.md">Agent guide</a>
+                <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0 license</a>
+            </nav>
         </div>
     );
 }
