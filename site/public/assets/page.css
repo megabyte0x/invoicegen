@@ -41,7 +41,7 @@ h1 {
 }
 
 .content {
-    padding-block: clamp(40px, 5vw, 56px) clamp(72px, 9vw, 120px);
+    padding-bottom: clamp(72px, 9vw, 120px);
 }
 
 .content::before {
@@ -61,6 +61,10 @@ h1 {
 .content > .toc + *,
 .content section > :first-child {
     margin-top: 0;
+}
+
+.content :is(.table-region, .grid, pre) {
+    margin-top: 24px;
 }
 
 .content section + section {
