@@ -338,7 +338,7 @@ html.dark .sun-icon {
     }
 
     /* What these lead to is further down the page or in the footer. */
-    .nav-links .nav-wide {
+    .nav-links a.nav-wide:not(.button) {
         display: none;
     }
 }

@@ -16,7 +16,7 @@ interface InvoiceSheetProps {
     readonly invoice: SampleInvoice;
 }
 
-/** Drawn after the app's own page, see Sources/InvoiceGenApp/Views/InvoiceDocumentPageView.swift. */
+/** Drawn after the page of the app, which is in InvoiceDocumentPageView.swift. */
 export function InvoiceSheet({ invoice }: InvoiceSheetProps): ReactElement {
     const addedClassName = invoice.hasAddedItem ? 'sheet-added is-shown' : 'sheet-added';
 
@@ -51,9 +51,7 @@ export function InvoiceSheet({ invoice }: InvoiceSheetProps): ReactElement {
                     <ItemRow key={item.title} item={item} />
                 ))}
                 <div className={addedClassName} role="presentation">
-                    <div role="presentation">
-                        <ItemRow item={addedItem} isNew={invoice.hasAddedItem} />
-                    </div>
+                    <ItemRow item={addedItem} isNew={invoice.hasAddedItem} />
                 </div>
             </div>
             <SheetTotals invoice={invoice} />
@@ -66,8 +64,8 @@ function SheetTop(): ReactElement {
         <div className="sheet-top">
             <div>
                 <p className="sheet-business">Harbor Creative Works</p>
-                <p className="sheet-detail">hello@harborcreative.example</p>
-                <p className="sheet-detail">48 Lantern Quay, Port Meridian, CA</p>
+                <p className="sheet-detail">hello@harbor.example</p>
+                <p className="sheet-detail">48 Lantern Quay, Port Meridian</p>
             </div>
             <div>
                 <p className="sheet-title">INVOICE</p>

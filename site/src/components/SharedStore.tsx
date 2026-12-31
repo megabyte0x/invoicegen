@@ -23,10 +23,7 @@ export function SharedStore(): ReactElement {
         <section className="shared section" id="overview" aria-labelledby="overview-title">
             <div className="wrap">
                 <h2 id="overview-title">The app and the command line share one file.</h2>
-                <p className="section-lede">
-                    Run a command and watch the invoice change. What you do in one shows up in the
-                    other.
-                </p>
+                <p className="section-lede">Run a command and watch the invoice change.</p>
                 <div className="bench">
                     <CommandList invoice={invoice} onRun={run} onRestart={restart} />
                     <Wires writesCount={writesCount} />

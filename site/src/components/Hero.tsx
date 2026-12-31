@@ -18,16 +18,18 @@ export function Hero({ release }: HeroProps): ReactElement {
                     Write an invoice, check the page, and export the PDF. Your clients and your
                     numbers stay in a file on your Mac, with no account and no server.
                 </p>
-                <div className="actions">
-                    <a className="button primary" href={release.downloadURL}>
-                        Download for macOS
-                    </a>
-                    <CopyCommand text={homebrewCommand} label="the Homebrew command" />
+                <div>
+                    <div className="actions">
+                        <a className="button primary" href={release.downloadURL}>
+                            Download for macOS
+                        </a>
+                        <CopyCommand text={homebrewCommand} label="the Homebrew command" />
+                    </div>
+                    <p className="download-meta">
+                        {release.versionLabel}, free, for macOS 14 or newer. Homebrew installs the
+                        command line tool.
+                    </p>
                 </div>
-                <p className="download-meta">
-                    {release.versionLabel}, free, for macOS 14 or newer. Homebrew installs the
-                    command line tool.
-                </p>
             </div>
             <PreviewPicture />
         </section>
