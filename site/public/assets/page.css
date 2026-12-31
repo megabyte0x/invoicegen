@@ -219,6 +219,11 @@ td:not(:first-child) {
         min-width: 0;
     }
 
+    /* The link back to the documentation, where a page has one. */
+    .content > p:has(+ .toc) {
+        margin-bottom: 28px;
+    }
+
     .content > .toc {
         position: sticky;
         top: 96px;
