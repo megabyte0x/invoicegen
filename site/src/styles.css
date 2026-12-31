@@ -223,6 +223,11 @@
     overflow-wrap: anywhere;
 }
 
+/* A word such as --quantity stays in one piece at the end of a line. */
+.command code span {
+    display: inline-block;
+}
+
 /* The line is there from the start, so that running a command moves nothing. */
 .command .command-output {
     color: #58d7bd;
@@ -313,6 +318,7 @@
 }
 
 .sheet-number {
+    white-space: nowrap;
     color: #595959;
     font-family: var(--font-mono);
     text-align: right;
@@ -709,8 +715,18 @@
 
     .wire {
         width: 2px;
-        height: 28px;
+        height: 16px;
         margin: 0;
+    }
+
+    /* The commands stand above the invoice here, and both have to fit on the screen. */
+    .command {
+        gap: 6px 16px;
+        padding-block: 12px;
+    }
+
+    .command .command-output {
+        display: none;
     }
 
     .wire::before,
@@ -757,6 +773,7 @@
     }
 
     .file-name {
+        min-height: 40px;
         padding-inline: 14px;
         font-size: 0.8125rem;
     }
@@ -829,8 +846,20 @@
         display: none;
     }
 
+    .sheet-business {
+        font-size: 1.0625rem;
+    }
+
     .sheet-title {
         font-size: 1.375rem;
+    }
+
+    .sheet-top {
+        padding-bottom: 14px;
+    }
+
+    .sheet-billing {
+        padding: 14px 0 16px;
     }
 }
 

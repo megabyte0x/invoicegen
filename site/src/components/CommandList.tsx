@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { Fragment, type ReactElement } from 'react';
 import {
     type CommandId,
     invoiceAtStart,
@@ -64,7 +64,13 @@ function Command({ command, isDone, onRun }: CommandProps): ReactElement {
                     <path d={isDone ? 'm5 12 5 5L20 7' : 'M20 5v6a4 4 0 0 1-4 4H5m5-5-5 5 5 5'} />
                 </svg>
             </span>
-            <code>{command.text}</code>
+            <code>
+                {command.text.split(' ').map((word) => (
+                    <Fragment key={word}>
+                        <span>{word}</span>{' '}
+                    </Fragment>
+                ))}
+            </code>
             <code className="command-output" aria-hidden={!isDone}>
                 {command.output}
             </code>
