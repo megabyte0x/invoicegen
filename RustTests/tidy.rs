@@ -120,11 +120,21 @@ fn sources_follow_the_style() {
     );
 }
 
+/// Every package here handles people's invoices, so none gets in unseen.
 #[test]
-fn command_line_tool_has_no_dependencies() {
+fn command_line_tool_depends_on_pdfc_only() {
     let lock = include_str!("../Cargo.lock");
-    let packages = lock.lines().filter(|line| *line == "[[package]]").count();
-    assert_eq!(packages, 1, "the only package in Cargo.lock is this one");
+    let names: Vec<&str> = lock.lines().filter_map(|line| line.strip_prefix("name = ")).collect();
+    let others: Vec<&&str> = names
+        .iter()
+        .filter(|name| **name != "\"invoicegen-rs\"" && !name.starts_with("\"pdfc"))
+        .collect();
+    assert!(names.len() > 1, "the lock file lists pdfc");
+    assert!(others.is_empty(), "packages that are not from pdfc: {others:?}");
+
+    let manifest = include_str!("../Cargo.toml");
+    let pinned_count = manifest.lines().filter(|line| line.starts_with("pdfc")).count();
+    assert_eq!(pinned_count, manifest.matches("\"=0.2.0\"").count(), "name an exact version");
 }
 
 #[test]

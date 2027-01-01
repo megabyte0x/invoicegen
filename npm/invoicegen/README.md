@@ -28,6 +28,9 @@ invoicegen --store ./invoicegen-store.json store restore ./invoicegen-backup.jso
 When `--output` points to a directory, the CLI writes a PDF named from the
 invoice number, such as `INV-2026-0001.pdf`.
 
+Names and notes can be in any language that a font on your computer has letters
+for. On a bare Linux server, install one such as Liberation Sans or Noto Sans.
+
 If `--store` is not provided, the CLI uses the app store path. Set
 `INVOICEGEN_APP_STORE` to point the CLI and macOS app at a custom store file.
 

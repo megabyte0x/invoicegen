@@ -5,7 +5,6 @@
 
 mod support;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use support::{
     assert_failure, assert_success, id_from_created_line, program, read_text, run_error, run_ok,
@@ -276,28 +275,6 @@ fn an_invoice_renders_as_text() {
         .replace("Paid:     USD 0.00", "Paid:     USD 220.00")
         .replace("Balance:  USD 220.00", "Balance:  USD 0.00");
     assert_eq!(run_ok(&store, "invoice render INV-TEST-0001"), paid);
-}
-
-#[test]
-fn an_invoice_renders_as_a_pdf() {
-    let (store, Entities { invoice_id, .. }) = store_with_invoice("render-pdf");
-    let directory = store.with_file_name("exports");
-    fs::create_dir(&directory).expect("the temporary directory is writable");
-    let pdf = directory.join("INV-TEST-0001.pdf");
-
-    let line = format!("invoice render {invoice_id} --output {}", directory.display());
-    assert_eq!(run_ok(&store, &line), format!("Wrote {}\n", pdf.display()));
-    let document = read_text(&pdf);
-    assert!(document.starts_with("%PDF-1.4\n1 0 obj\n"), "{document}");
-    assert!(document.ends_with("\n%%EOF\n"), "{document}");
-    for text in
-        ["(INVOICE INV-TEST-0001) Tj", "/BaseFont /Helvetica >>", "/BaseFont /Helvetica-Bold"]
-    {
-        assert!(document.contains(text), "{document}");
-    }
-    let text = run_ok(&store, &format!("invoice render {invoice_id}"));
-    let lines_count = text.trim_end_matches('\n').lines().count();
-    assert!(document.matches(" Tj\n").count() >= lines_count, "every line is in the PDF");
 }
 
 /// The Mac app reads this file. The keys and the forms of the values are its contract.

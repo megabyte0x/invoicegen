@@ -47,7 +47,9 @@ invoice="INV-$(date -u +%Y)-0001"
 invoicegen --store "$demo/store.json" invoice render "$invoice" --output "$demo"
 ```
 
-The PDF is saved as `$invoice.pdf` inside `$demo`.
+The PDF is saved as `$invoice.pdf` inside `$demo`. Names and notes can be in any language that a
+font on your computer has letters for. If one is missing, such as on a bare Linux server, the CLI
+names the letters and writes no file.
 See `invoicegen --help` and the [CLI guide](https://invoicegen.megabyte.sh/cli)
 for more commands.
 

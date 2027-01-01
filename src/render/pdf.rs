@@ -1,175 +1,251 @@
-//! Writes text as a PDF, with the fonts that every PDF reader has built in.
-//!
-//! The file is a list of numbered objects and a table of where each one starts. Objects 1 and 2 are
-//! the catalog and the list of pages. After them, each page has two objects: the page itself and
-//! what is drawn on it.
+//! Draws pages that are laid out, and writes them as a PDF with pdfc.
 
-const PAGE_WIDTH_POINTS: u32 = 612;
-const PAGE_HEIGHT_POINTS: u32 = 792;
-const MARGIN_LEFT_POINTS: u32 = 50;
-const LINE_FIRST_POINTS: u32 = 742;
-const LINE_HEIGHT_POINTS: u32 = 14;
-const LINES_PER_PAGE: usize = 50;
-const COLUMNS_PER_LINE: usize = 88;
+use super::block::{Style, PAGE_HEIGHT_POINTS, PAGE_MARGIN_POINTS, PAGE_WIDTH_POINTS};
+use super::fonts::{glyph, shape, Face, Fonts, Run, Weight};
+use super::layout::{Mark, Page, Piece};
+use pdfc::build::{Builder, Error, Font as PageFont, TextLayout};
+use pdfc::font::{Font, GlyphId, SubsetOptions};
+use pdfc::shape::VisualRun;
+use std::collections::{BTreeMap, BTreeSet};
 
-const TITLE_SIZE_POINTS: u32 = 16;
-const TEXT_SIZE_POINTS: u32 = 10;
+/// How far the letters of Helvetica reach above and below the line they stand on, as a part of
+/// their size. Text stands in the middle of its line height with them.
+const ASCENT: f64 = 0.718;
+const DESCENT: f64 = 0.207;
 
-const PAGE_OBJECT_FIRST: usize = 3;
-const OBJECTS_PER_PAGE: usize = 2;
+/// How many runs pdfc takes in one call.
+const SHAPED_RUNS_MAX: usize = 256;
 
-const _: () = assert!(MARGIN_LEFT_POINTS < PAGE_WIDTH_POINTS);
-const _: () = assert!(LINE_FIRST_POINTS < PAGE_HEIGHT_POINTS);
-/// The last line of a full page is still on the page.
-const _: () = assert!(LINE_FIRST_POINTS > LINE_HEIGHT_POINTS * (LINES_PER_PAGE as u32 - 1));
+/// What the file says about itself. PDF readers show the title in the window and in search results.
+pub struct Properties<'a> {
+    pub title: &'a str,
+    pub author: &'a str,
+}
 
-pub fn render_text_pdf(text: &str) -> Vec<u8> {
-    let mut lines: Vec<String> = text.lines().flat_map(wrap_line).collect();
-    if lines.is_empty() {
-        lines.push(String::new());
-    }
-    let pages: Vec<&[String]> = lines.chunks(LINES_PER_PAGE).collect();
+/// The glyphs of one font that went into the file.
+///
+/// A PDF can turn a glyph back into one character only. Some fonts draw two characters with one
+/// glyph, and then the second one gets a subset of its own, so that copied text stays right.
+#[derive(Default)]
+struct Subsets {
+    subsets: Vec<(BTreeSet<char>, PageFont)>,
+}
+
+/// Text that follows the rules of its font is drawn last, all lines with the same look at once,
+/// because each call puts another font into the page and a page can have only 32.
+#[derive(Default)]
+struct ShapedText {
+    text: String,
+    runs: Vec<VisualRun>,
+}
+
+/// Font, size and shade. The numbers are kept as bits, which can be compared and sorted.
+type Look = (Weight, usize, u64, u64);
+
+pub fn write_pdf(pages: &[Page], fonts: &Fonts, properties: &Properties) -> Result<Vec<u8>, Error> {
     assert!(!pages.is_empty(), "a document has a page");
-
-    let page_objects: Vec<String> =
-        (0..pages.len()).map(|index| format!("{} 0 R", page_object_number(index))).collect();
-    let mut objects = vec![
-        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
-        format!(
-            "<< /Type /Pages /Kids [{}] /Count {} >>",
-            page_objects.join(" "),
-            page_objects.len(),
-        ),
-    ];
-    for (index, page_lines) in pages.iter().enumerate() {
-        assert_eq!(objects.len() + 1, page_object_number(index), "objects are numbered in order");
-        let content = page_content(page_lines);
-        objects.push(page_object(page_object_number(index) + 1));
-        objects.push(format!("<< /Length {} >>\nstream\n{content}endstream", content.len()));
-    }
-    write_document(&objects)
-}
-
-fn page_object_number(page_index: usize) -> usize {
-    PAGE_OBJECT_FIRST + page_index * OBJECTS_PER_PAGE
-}
-
-fn page_object(content_object_number: usize) -> String {
-    format!(
-        "<< /Type /Page /Parent 2 0 R \
-         /MediaBox [0 0 {PAGE_WIDTH_POINTS} {PAGE_HEIGHT_POINTS}] \
-         /Resources << /Font << \
-         /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> \
-         /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> >> >> \
-         /Contents {content_object_number} 0 R >>"
-    )
-}
-
-fn page_content(lines: &[String]) -> String {
-    assert!(lines.len() <= LINES_PER_PAGE);
-    let mut content = format!("BT\n{MARGIN_LEFT_POINTS} {LINE_FIRST_POINTS} Td\n");
-    for (index, line) in lines.iter().enumerate() {
-        let is_title = index == 0;
-        let font = if is_title || is_heading(line) { "F2" } else { "F1" };
-        let size = if is_title { TITLE_SIZE_POINTS } else { TEXT_SIZE_POINTS };
-        content.push_str(&format!("/{font} {size} Tf\n"));
-        if !is_title {
-            content.push_str(&format!("0 -{LINE_HEIGHT_POINTS} Td\n"));
+    let mut builder = Builder::new();
+    builder.info("Title", properties.title)?;
+    builder.info("Author", properties.author)?;
+    builder.info("Creator", "InvoiceGen")?;
+    let subsets = embed_fonts(&mut builder, pages, fonts)?;
+    for page in pages {
+        let page_index = builder.add_page(PAGE_WIDTH_POINTS, PAGE_HEIGHT_POINTS)?;
+        let mut shaped: BTreeMap<Look, ShapedText> = BTreeMap::new();
+        for piece in page {
+            draw_piece(&mut builder, page_index, piece, fonts, &subsets, &mut shaped)?;
         }
-        content.push_str(&format!("({}) Tj\n", escape_text(line)));
+        draw_shaped(&mut builder, page_index, fonts, &shaped)?;
     }
-    content.push_str("ET\n");
-    content
+    let document = builder.save()?;
+    assert!(document.starts_with(b"%PDF-"));
+    Ok(document)
 }
 
-fn is_heading(line: &str) -> bool {
-    matches!(line, "Items" | "Notes" | "Terms" | "Payment Acceptance")
-        || line.starts_with("Subtotal:")
-        || line.starts_with("Balance:")
+fn lines(page: &Page) -> impl Iterator<Item = (&str, Style)> {
+    page.iter().filter_map(|piece| match &piece.mark {
+        Mark::Line { text, style } => Some((text.as_str(), *style)),
+        Mark::Rectangle { .. } => None,
+    })
 }
 
-/// Cuts a line that would run off the page. An empty line stays, because it is a gap.
-fn wrap_line(line: &str) -> Vec<String> {
-    if line.is_empty() {
-        return vec![String::new()];
-    }
-    let characters: Vec<char> = line.chars().collect();
-    characters.chunks(COLUMNS_PER_LINE).map(|chunk| chunk.iter().collect()).collect()
-}
+type SubsetsByFace = BTreeMap<(Weight, usize), Subsets>;
 
-/// Parentheses mark the end of text in a PDF. Left as they are, a client's name could end it early
-/// and the rest would be read as drawing commands.
-fn escape_text(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for character in text.chars() {
-        match character {
-            '\\' => escaped.push_str("\\\\"),
-            '(' => escaped.push_str("\\("),
-            ')' => escaped.push_str("\\)"),
-            '\t' => escaped.push_str("    "),
-            character if character.is_control() => escaped.push(' '),
-            character => escaped.push(character),
+/// Puts the glyphs that the pages use into the file, and no others.
+fn embed_fonts(
+    builder: &mut Builder,
+    pages: &[Page],
+    fonts: &Fonts,
+) -> Result<SubsetsByFace, Error> {
+    let mut used: BTreeMap<(Weight, usize), BTreeSet<char>> = BTreeMap::new();
+    for (text, Style { weight, size_points, .. }) in pages.iter().flat_map(lines) {
+        for run in fonts.runs(text, weight, size_points) {
+            if !run.is_shaped {
+                used.entry((weight, run.face_index)).or_default().extend(run.text.chars());
+            }
         }
     }
-    escaped
+    let mut embedded = SubsetsByFace::new();
+    for ((weight, face_index), characters) in used {
+        let subsets = match &fonts.faces(weight)[face_index] {
+            Face::Helvetica(font) => vec![(characters, PageFont::from(*font))],
+            Face::Installed(font) => embed_font(builder, font, characters)?,
+        };
+        embedded.insert((weight, face_index), Subsets { subsets });
+    }
+    Ok(embedded)
 }
 
-fn write_document(objects: &[String]) -> Vec<u8> {
-    let mut document: Vec<u8> = b"%PDF-1.4\n".to_vec();
-    let mut offsets: Vec<usize> = Vec::with_capacity(objects.len());
-    for (index, object) in objects.iter().enumerate() {
-        offsets.push(document.len());
-        document.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", index + 1).as_bytes());
-    }
-
-    // The table also has an entry for object 0, which stands for "no object".
-    let table_offset = document.len();
-    let entries_count = objects.len() + 1;
-    document.extend_from_slice(format!("xref\n0 {entries_count}\n").as_bytes());
-    document.extend_from_slice(b"0000000000 65535 f \n");
-    for offset in &offsets {
-        document.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-    }
-    let trailer = format!(
-        "trailer\n<< /Size {entries_count} /Root 1 0 R >>\nstartxref\n{table_offset}\n%%EOF\n"
-    );
-    document.extend_from_slice(trailer.as_bytes());
-    document
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_table_points_at_every_object() {
-        let text = "line\n".repeat(LINES_PER_PAGE * 2 + 1);
-        let document = String::from_utf8(render_text_pdf(&text)).expect("the text is ASCII");
-        assert_eq!(document.matches("/Type /Page ").count(), 3);
-
-        let (_, table) = document.split_once("xref\n0 9\n").expect("two objects and six for pages");
-        let offsets = table.lines().skip(1).take(8);
-        for (index, entry) in offsets.enumerate() {
-            let offset: usize = entry[..10].parse().expect("ten digits");
-            assert!(document[offset..].starts_with(&format!("{} 0 obj\n", index + 1)));
+fn embed_font(
+    builder: &mut Builder,
+    font: &Font,
+    characters: BTreeSet<char>,
+) -> Result<Vec<(BTreeSet<char>, PageFont)>, Error> {
+    let mut groups: Vec<BTreeMap<GlyphId, char>> = Vec::new();
+    for character in characters {
+        let glyph = glyph(font, character).expect("the font was chosen for this character");
+        let group = groups.iter_mut().find(|group| !group.contains_key(&glyph));
+        if let Some(group) = group {
+            group.insert(glyph, character);
+        } else {
+            groups.push(BTreeMap::from([(glyph, character)]));
         }
-        let start = document.lines().rev().nth(1).expect("the offset of the table");
-        let start: usize = start.parse().expect("a number");
-        assert!(document[start..].starts_with("xref\n"));
     }
+    let mut subsets = Vec::with_capacity(groups.len());
+    for group in groups {
+        // pdfc takes fonts of up to 16 MB and the first font of a collection. Cutting the font down
+        // here first makes any font one of those.
+        let glyphs: Vec<GlyphId> = group.keys().copied().collect();
+        let options = SubsetOptions { cff_in_opentype: true, ..SubsetOptions::default() };
+        let subset = font.subset_static(&glyphs, &options);
+        let subset = subset.map_err(|_| Error::Unsupported("font program"))?;
+        let characters: BTreeSet<char> = group.into_values().collect();
+        let repertoire: String = characters.iter().collect();
+        subsets.push((characters, builder.embed_font(&subset.data, &repertoire)?));
+    }
+    Ok(subsets)
+}
 
-    #[test]
-    fn long_lines_wrap_and_none_is_lost() {
-        let line = "x".repeat(COLUMNS_PER_LINE * 2 + 1);
-        let wrapped = wrap_line(&line);
-        assert_eq!(wrapped.len(), 3);
-        assert_eq!(wrapped.concat(), line);
-        assert_eq!(wrap_line(""), [""]);
-    }
+fn draw_piece(
+    builder: &mut Builder,
+    page_index: usize,
+    piece: &Piece,
+    fonts: &Fonts,
+    subsets: &SubsetsByFace,
+    shaped: &mut BTreeMap<Look, ShapedText>,
+) -> Result<(), Error> {
+    let left_points = PAGE_MARGIN_POINTS + piece.left_points;
+    // A PDF counts from the bottom of the page.
+    let top_points = PAGE_HEIGHT_POINTS - PAGE_MARGIN_POINTS - piece.top_points;
+    let (text, style) = match &piece.mark {
+        Mark::Rectangle { width_points, shade } => {
+            let bottom_points = top_points - piece.height_points;
+            let rectangle = [left_points, bottom_points, *width_points, piece.height_points];
+            return builder.rectangle(page_index, rectangle, [*shade; 3], true);
+        }
+        Mark::Line { text, style } => (text, *style),
+    };
 
-    #[test]
-    fn text_cannot_break_out_of_its_parentheses() {
-        assert_eq!(escape_text("a) Tj (b\\\t\u{7}"), "a\\) Tj \\(b\\\\     ");
-        assert!(!render_text_pdf("").is_empty());
+    let Style { weight, size_points, line_height_points, shade } = style;
+    let letters_points = (ASCENT + DESCENT) * size_points;
+    let baseline_points =
+        top_points - (line_height_points - letters_points) / 2.0 - ASCENT * size_points;
+    let mut run_left_points = left_points;
+    for run in fonts.runs(text, weight, size_points) {
+        let origin = [run_left_points, baseline_points];
+        run_left_points += run.width_points;
+        if run.is_shaped {
+            let look = (weight, run.face_index, size_points.to_bits(), shade.to_bits());
+            let face = &fonts.faces(weight)[run.face_index];
+            shaped.entry(look).or_default().add(face, &run, origin, size_points)?;
+        } else {
+            let subsets = &subsets[&(weight, run.face_index)];
+            subsets.draw(builder, page_index, run.text, style, origin)?;
+        }
     }
+    Ok(())
+}
+
+impl Subsets {
+    fn draw(
+        &self,
+        builder: &mut Builder,
+        page_index: usize,
+        text: &str,
+        style: Style,
+        [mut left_points, baseline_points]: [f64; 2],
+    ) -> Result<(), Error> {
+        let mut rest = text;
+        while let Some(first) = rest.chars().next() {
+            let (characters, font) = self
+                .subsets
+                .iter()
+                .find(|(characters, _)| characters.contains(&first))
+                .expect("every character that is used was embedded");
+            let end = rest.find(|character| !characters.contains(&character));
+            let (part, after) = rest.split_at(end.unwrap_or(rest.len()));
+            assert!(after.len() < rest.len(), "each round draws something");
+            let origin = [round(left_points), round(baseline_points)];
+            let Style { size_points, shade, .. } = style;
+            builder.text(page_index, font, round(size_points), origin, [shade; 3], part)?;
+            left_points += font.width(part, size_points)?;
+            rest = after;
+        }
+        Ok(())
+    }
+}
+
+impl ShapedText {
+    fn add(
+        &mut self,
+        face: &Face,
+        run: &Run,
+        [left_points, baseline_points]: [f64; 2],
+        size_points: f64,
+    ) -> Result<(), Error> {
+        let Face::Installed(font) = face else {
+            unreachable!("Helvetica has none of these letters");
+        };
+        let line = shape(font, run.text).map_err(|_| Error::Unsupported("order of its letters"))?;
+        let units_per_point = f64::from(font.units_per_em()) / size_points;
+        let start = self.text.len();
+        for mut visual in line.runs {
+            visual.range = visual.range.start + start..visual.range.end + start;
+            visual.origin += (left_points * units_per_point).round() as i64;
+            for glyph in &mut visual.run.glyphs {
+                glyph.cluster = glyph.cluster.start + start..glyph.cluster.end + start;
+                glyph.y += (baseline_points * units_per_point).round() as i64;
+            }
+            self.runs.push(visual);
+        }
+        self.text.push_str(&line.text);
+        // Lines with a break between them are not taken for one word that jumps.
+        self.text.push('\n');
+        Ok(())
+    }
+}
+
+fn draw_shaped(
+    builder: &mut Builder,
+    page_index: usize,
+    fonts: &Fonts,
+    shaped: &BTreeMap<Look, ShapedText>,
+) -> Result<(), Error> {
+    for ((weight, face_index, size_bits, shade_bits), ShapedText { text, runs }) in shaped {
+        let Face::Installed(font) = &fonts.faces(*weight)[*face_index] else {
+            unreachable!("Helvetica has none of these letters");
+        };
+        let size_points = f64::from_bits(*size_bits);
+        let color = [f64::from_bits(*shade_bits); 3];
+        for runs in runs.chunks(SHAPED_RUNS_MAX) {
+            let layout = TextLayout::from_runs(text, runs);
+            builder.draw_layout(page_index, font, layout, [0.0, 0.0], size_points, color)?;
+        }
+    }
+    Ok(())
+}
+
+/// A thousandth of a point is finer than any printer, and keeps long numbers out of the file.
+fn round(points: f64) -> f64 {
+    (points * 1_000.0).round() / 1_000.0
 }

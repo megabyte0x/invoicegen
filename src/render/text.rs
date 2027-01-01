@@ -1,24 +1,15 @@
 //! An invoice as plain text. The Mac app copies the same text, so both read the same.
 
+use super::amounts::{format_quantity, Amounts};
 use crate::book::{Client, Invoice, InvoiceBook, InvoiceLineItem, PaymentAcceptanceDetail};
 use crate::calendar::format_date_medium;
-use crate::error::{CliError, ErrorCode};
-use crate::money::{checked_sum, format_money};
+use crate::error::CliError;
+use crate::money::format_money;
 
 const RULE_COLUMNS: usize = 72;
 
-/// Every amount on the invoice, calculated before the first line is written. An invoice with one
-/// amount missing or wrong must never leave the program.
-struct Amounts {
-    line_totals: Vec<i64>,
-    subtotal: i64,
-    tax: i64,
-    paid: i64,
-    balance: i64,
-}
-
 pub fn render_invoice_text(invoice: &Invoice, book: &InvoiceBook) -> Result<String, CliError> {
-    let amounts = calculate_amounts(invoice)?;
+    let amounts = Amounts::of(invoice)?;
     let mut lines: Vec<String> = Vec::new();
     push_header(invoice, book, &mut lines);
     push_recipient(invoice, book, &mut lines);
@@ -39,51 +30,6 @@ pub fn render_invoice_text(invoice: &Invoice, book: &InvoiceBook) -> Result<Stri
     push_section("Terms", &invoice.terms, &mut lines);
     push_payment_details(invoice, book, &mut lines);
     Ok(lines.join("\n"))
-}
-
-fn calculate_amounts(invoice: &Invoice) -> Result<Amounts, CliError> {
-    let number = invoice.display_number();
-    let mut line_totals: Vec<i64> = Vec::with_capacity(invoice.line_items.len());
-    for (index, item) in invoice.line_items.iter().enumerate() {
-        let Some(total) = item.total_minor_units() else {
-            let title = item.title.trim();
-            let label = if title.is_empty() {
-                format!("line item {}", index + 1)
-            } else {
-                format!("line item {title:?}")
-            };
-            return Err(CliError::new(
-                ErrorCode::CommandFailed,
-                format!(
-                    "Cannot render invoice {number}: {label} is outside the supported amount \
-                     range. Reduce its quantity, unit price, or tax rate."
-                ),
-            ));
-        };
-        line_totals.push(total);
-    }
-
-    let sums = (
-        invoice.subtotal_minor_units(),
-        invoice.tax_minor_units(),
-        invoice.paid_minor_units(),
-        invoice.balance_due_minor_units(),
-    );
-    let (Some(subtotal), Some(tax), Some(paid), Some(balance)) = sums else {
-        return Err(CliError::new(
-            ErrorCode::CommandFailed,
-            format!(
-                "Cannot render invoice {number}: its aggregate subtotal, tax, payments, or \
-                 balance is outside the supported amount range. Reduce the invoice amounts."
-            ),
-        ));
-    };
-    assert!(balance >= 0);
-    // The store has not been validated, so the lines alone may add up to more than fits.
-    let lines_total = checked_sum(line_totals.iter().copied().map(Some));
-    let is_same_total = lines_total.is_none() || lines_total == invoice.total_minor_units();
-    assert!(is_same_total, "the lines add up to the total");
-    Ok(Amounts { line_totals, subtotal, tax, paid, balance })
 }
 
 fn push_header(invoice: &Invoice, book: &InvoiceBook, lines: &mut Vec<String>) {
@@ -180,29 +126,4 @@ fn push_payment_details(invoice: &Invoice, book: &InvoiceBook, lines: &mut Vec<S
         lines.extend(detail_lines.map(|line| format!("  {line}")));
     }
     lines.push(String::new());
-}
-
-/// Writes a quantity or a tax rate: whole numbers without decimals, others with two.
-fn format_quantity(value: f64) -> String {
-    // Adding zero turns a negative zero into a plain one.
-    let value = value + 0.0;
-    if value.fract() == 0.0 {
-        format!("{value:.0}")
-    } else {
-        format!("{value:.2}")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quantities_read_naturally() {
-        for (value, text) in
-            [(1.0, "1"), (1.5, "1.50"), (0.125, "0.12"), (-0.0, "0"), (1_000_000.0, "1000000")]
-        {
-            assert_eq!(format_quantity(value), text);
-        }
-    }
 }

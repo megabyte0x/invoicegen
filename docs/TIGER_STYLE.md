@@ -42,7 +42,7 @@ gives an error, not a wrapped or rounded number.
 | 4 spaces of indentation | Yes | Yes | Yes |
 | All errors handled | Yes | Yes | Yes |
 | Strictest compiler settings | Warnings are errors | Warnings are errors in CI | TypeScript `strict` |
-| No dependencies | None | None beyond Apple's frameworks | See below |
+| No dependencies | One, `pdfc`, see below | None beyond Apple's frameworks | See below |
 | Units and qualifiers last in names | Yes: `interval_days_max` | Yes: `intervalDaysMax` | Yes |
 | No abbreviations | Yes | Yes | Yes |
 
@@ -55,7 +55,14 @@ repository. It runs with the other tests, so a violation fails the build.
   use-after-free. The command line tool runs for milliseconds and exits, SwiftUI allocates on every
   frame, and the website is static. Safe Rust, Swift and JavaScript already rule out use-after-free.
   In its place, everything that grows has a limit.
-- **Zero dependencies, for the website.** The command line tool and the Mac app have none. The
+- **Zero dependencies, for the command line tool.** It has one,
+  [`pdfc`](https://github.com/megabyte0x/pdf-common), which writes the PDF. Our own writer knew only
+  the letters of English, so a client named Zoë or Łódź got an invoice with the name garbled. Fonts,
+  their subsets and the scripts of other languages are too much to keep a second copy of here.
+  `pdfc` comes from the same author, follows TigerStyle and brings no package from anyone else.
+  `cargo test --test tidy` fails when one appears. The version is exact, and its notices are in
+  `THIRD-PARTY-NOTICES`.
+- **Zero dependencies, for the website.** The Mac app has none. The
   website keeps React, Vite, TypeScript and Vercel Analytics, at exact versions and with a lock
   file. They build static pages and never touch anyone's invoices. `sharp` resizes the preview
   images when someone runs that script by hand.
