@@ -71,6 +71,11 @@ The workflow stops when the two do not agree.
 
 ## Rust CLI
 
+Each archive and each platform package holds the binary, `LICENSE` and
+`THIRD-PARTY-NOTICES`. When you change the version of `pdfc` in `Cargo.toml`, copy
+its notices again: `NOTICE` and `THIRD-PARTY-NOTICES` from its packages in
+`~/.cargo/registry/src`, and the one in `pdfc-ops/src/std14/metrics.rs`.
+
 The [CLI publish workflow](../.github/workflows/publish.yml) builds macOS and
 Linux archives, uploads them to GitHub Releases, and publishes the wrapper and
 platform packages under `@megabyte0x` on npm. Package metadata and the published

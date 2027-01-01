@@ -18,12 +18,17 @@ pub fn parse_minor_units(value: &str) -> Result<i64, CliError> {
 /// Writes 123450 as `USD 1234.50`.
 #[must_use]
 pub fn format_money(minor_units: i64, currency_code: &str) -> String {
+    format!("{currency_code} {}", format_amount(minor_units))
+}
+
+/// Writes 123450 as `1234.50`.
+pub fn format_amount(minor_units: i64) -> String {
     let sign = if minor_units < 0 { "-" } else { "" };
     let magnitude = minor_units.unsigned_abs();
     let major = magnitude / MINOR_UNITS_PER_MAJOR;
     let minor = magnitude % MINOR_UNITS_PER_MAJOR;
     assert_eq!(major * MINOR_UNITS_PER_MAJOR + minor, magnitude);
-    format!("{currency_code} {sign}{major}.{minor:02}")
+    format!("{sign}{major}.{minor:02}")
 }
 
 /// Adds amounts up. One amount that could not be calculated makes the sum unknown too.

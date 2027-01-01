@@ -17,11 +17,11 @@ Treat the Swift app and Rust CLI as two clients for the same local-first invoice
 - Every command and option, as one table: `src/command_line/table.rs`
 - What each command does: `src/commands/`
 - Invoices, clients, projects, validation and automatic invoices: `src/book/`
-- Invoice text and PDF: `src/render/`
+- Invoice text and PDF: `src/render/`. The PDF is written with [`pdfc`](https://github.com/megabyte0x/pdf-common)
 - Reading and writing the store: `src/store/`
 - JSON, money and dates: `src/json.rs`, `src/money.rs`, `src/calendar.rs`
 - Limits, the same as in the Mac app: `src/limits.rs` and `Sources/InvoiceCore/Limits.swift`
-- Tests: `RustTests/rust_cli_contract.rs`, `RustTests/store_safety.rs`, `RustTests/completion.rs`, `RustTests/tidy.rs`
+- Tests: `RustTests/rust_cli_contract.rs`, `RustTests/store_safety.rs`, `RustTests/invoice_pdf.rs`, `RustTests/completion.rs`, `RustTests/tidy.rs`
 - Code style: `docs/TIGER_STYLE.md`
 - npm package metadata and wrapper: `npm/`
 - CLI release scripts: `script/build_cli_release.mjs`, `script/stage_npm_packages.mjs`, `script/render_homebrew_formula.mjs`, `script/verify_cli_packaging.mjs`

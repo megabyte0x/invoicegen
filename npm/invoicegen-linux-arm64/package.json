@@ -14,7 +14,9 @@
     "arm64"
   ],
   "files": [
-    "bin/invoicegen-rs"
+    "bin/invoicegen-rs",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES"
   ],
   "publishConfig": {
     "access": "public"

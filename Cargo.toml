@@ -7,6 +7,8 @@ license = "Apache-2.0"
 homepage = "https://invoicegen.megabyte.sh/cli"
 repository = "https://github.com/megabyte0x/invoicegen"
 readme = "README.md"
+# What pdfc needs.
+rust-version = "1.88"
 
 [lib]
 name = "invoicegen_rs"
@@ -29,10 +31,22 @@ name = "completion"
 path = "RustTests/completion.rs"
 
 [[test]]
+name = "invoice_pdf"
+path = "RustTests/invoice_pdf.rs"
+
+[[test]]
 name = "tidy"
 path = "RustTests/tidy.rs"
 
-# No dependencies: see docs/TIGER_STYLE.md.
+# pdfc writes the PDF of an invoice. It is the only dependency, comes from the same author and has
+# none outside its own family: see docs/TIGER_STYLE.md.
+[dependencies]
+pdfc = { version = "=0.2.0", features = ["create", "fonts"] }
+
+# Reads the PDFs back in the tests.
+[dev-dependencies]
+pdfc-core = "=0.2.0"
+pdfc-text = "=0.2.0"
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -56,3 +70,9 @@ struct_field_names = "allow"
 assert_is_empty = "allow"
 # The text of a table does not get clearer when a long list of rows is cut in two.
 too_many_lines = "allow"
+
+# The binary is downloaded far more often than it is built.
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

@@ -14,6 +14,9 @@ export const binaryName = 'invoicegen-rs';
 export const packageScope = '@megabyte0x';
 export const wrapperDirectoryName = 'invoicegen';
 
+/** The licenses ask that these go wherever the binary goes. */
+export const legalFileNames = ['LICENSE', 'THIRD-PARTY-NOTICES'];
+
 /** The order is the order in which npm packages are published: the wrapper needs these first. */
 export const platforms = [
     { suffix: 'darwin-arm64', os: 'darwin', cpu: 'arm64', target: 'aarch64-apple-darwin' },
