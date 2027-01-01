@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
     binaryName,
+    legalFileNames,
     packageDirectoryNames,
     packageManifestWithVersion,
     platforms,
@@ -22,6 +23,7 @@ import {
     copyExecutable,
     formatJSON,
     readJSON,
+    readText,
     removeOutputDirectory,
     repositoryDirectory,
     runMain,
@@ -39,6 +41,10 @@ function main() {
     removeOutputDirectory(outputDirectory);
     for (const directoryName of packageDirectoryNames()) stagePackage(directoryName, version);
     for (const platform of platforms) {
+        for (const name of legalFileNames) {
+            const text = readText(join(repositoryDirectory, name));
+            writeText(join(outputDirectory, platform.directoryName, name), text);
+        }
         const stageDirectory = join(repositoryDirectory, 'dist', 'cli', platform.target);
         const binaryPath = join(stageDirectory, 'bin', binaryName);
         if (existsSync(binaryPath)) {

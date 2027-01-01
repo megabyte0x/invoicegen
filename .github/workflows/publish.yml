@@ -25,6 +25,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
+      # The PDF tests draw names from several languages and need a font that has their letters.
+      - name: Install a font
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes fonts-liberation
+
       - name: Run Rust tests
         run: cargo test --locked
 

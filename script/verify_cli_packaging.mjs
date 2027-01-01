@@ -14,6 +14,7 @@ import {
     binaryName,
     formulaChecksumPlaceholder,
     formulaPath,
+    legalFileNames,
     packageManifestPath,
     packageScope,
     platforms,
@@ -44,6 +45,7 @@ async function main() {
     for (const platform of platforms) verifyPlatformPackage(platform);
     await verifyLauncher();
     verifyFormula(version);
+    verifyNotices();
     verifySiteSources();
     verifySiteVersionFallback(version);
     verifyPublishWorkflow();
@@ -107,7 +109,8 @@ function verifyPlatformPackage({ directoryName, os, cpu }) {
     verifyCommonFields(manifest, directoryName);
     assertEqual(manifest.os, [os], `the operating system of ${directoryName}`);
     assertEqual(manifest.cpu, [cpu], `the processor of ${directoryName}`);
-    assertEqual(manifest.files, [`bin/${binaryName}`], `the files of ${directoryName}`);
+    const files = [`bin/${binaryName}`, ...legalFileNames];
+    assertEqual(manifest.files, files, `the files of ${directoryName}`);
 }
 
 function verifyCommonFields(manifest, directoryName) {
@@ -135,6 +138,18 @@ function verifyFormula(version) {
     ]) {
         assert(formula.includes(text), `the formula must contain: ${text}`);
     }
+}
+
+/** The notices are those of one version of pdfc. Another version may have others. */
+function verifyNotices() {
+    const manifest = readText(join(repositoryDirectory, 'Cargo.toml'));
+    const pdfcVersion = manifest.match(/^pdfc = \{ version = "=([^"]+)"/m)?.[1];
+    assert(pdfcVersion !== undefined, 'Cargo.toml must name one exact version of pdfc');
+    const notices = readText(join(repositoryDirectory, 'THIRD-PARTY-NOTICES'));
+    assert(
+        notices.includes(`notices of pdfc ${pdfcVersion}:`),
+        `THIRD-PARTY-NOTICES must hold the notices of pdfc ${pdfcVersion}`,
+    );
 }
 
 function verifySiteSources() {

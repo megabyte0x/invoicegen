@@ -11,7 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { binaryName, readReleaseVersion } from './release_metadata.mjs';
+import { binaryName, legalFileNames, readReleaseVersion } from './release_metadata.mjs';
 import {
     TIMEOUT_BUILD_MS,
     TIMEOUT_QUERY_MS,
@@ -73,7 +73,7 @@ function readHostTarget() {
 }
 
 function buildBinary(targetRequested) {
-    const cargoArguments = ['build', '--release'];
+    const cargoArguments = ['build', '--release', '--locked'];
     const directories = [repositoryDirectory, 'target'];
     if (targetRequested !== null) {
         cargoArguments.push('--target', targetRequested);
@@ -86,6 +86,7 @@ function buildBinary(targetRequested) {
 function packArchive(archivePath, binaryDirectory) {
     // The tar of macOS has only the short form of these options.
     const tarArguments = ['-czf', archivePath, '-C', binaryDirectory, binaryName];
+    tarArguments.push('-C', repositoryDirectory, ...legalFileNames);
     runCommand('tar', tarArguments, { timeoutMs: TIMEOUT_QUERY_MS });
     const archive = readBytes(archivePath);
     assert(archive.length > 0, 'the archive must not be empty');

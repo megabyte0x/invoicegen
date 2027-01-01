@@ -28,11 +28,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      # The completion scripts are run in their own shells, and the image has only Bash.
-      - name: Install shells
+      # The completion scripts are run in their own shells, and the image has only Bash. The PDF
+      # tests draw names from several languages and need a font that has their letters.
+      - name: Install shells and a font
         run: |
           sudo apt-get update
-          sudo apt-get install --yes zsh fish
+          sudo apt-get install --yes zsh fish fonts-liberation
 
       - name: Check format
         run: cargo fmt --check
@@ -101,6 +102,17 @@ jobs:
         env:
           INVOICEGEN_RENDER_DIRECTORY: ${{ github.workspace }}/dist/render
         run: swift test -Xswiftc -warnings-as-errors
+
+      # Drawn with the fonts of macOS and shown by its own PDF reader, for a person to look at.
+      - name: Draw an invoice with the command line tool
+        run: |
+          cargo build --locked
+          tool=(target/debug/invoicegen-rs --store dist/render/command-line-store.json)
+          "${tool[@]}" profile set --name "Zoë Café" --address "東京都 · 서울 · मुंबई"
+          "${tool[@]}" invoice add --number CLI-1 --currency EUR --notes "Łódź, Huế, שלום, مرحبا, ไทย"
+          "${tool[@]}" invoice render CLI-1 --output dist/render/command-line.pdf
+          sips --setProperty format png --resampleHeight 1584 dist/render/command-line.pdf \
+            --out dist/render/command-line.png
 
       - name: Upload pictures of the screens and invoices
         if: always()
