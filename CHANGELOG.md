@@ -3,6 +3,22 @@
 What changed for the people who use InvoiceGen, newest first. Versions before 0.3.0 are on the
 [releases page](https://github.com/megabyte0x/invoicegen/releases).
 
+## 0.4.0 - 2027-01-01
+
+PDFs from the command line tool now keep the letters of names, and they look like an invoice. The
+Mac app is the same as in 0.3.0.
+
+- Names and notes keep their letters: Zoë, Łódź, Nguyễn, 東京, €. Before, anything but plain English
+  was garbled in the PDF.
+- The PDF has a proper page, like the one from the Mac app: a table of items, the amounts right below
+  it, and page numbers.
+- If no font on your computer has a letter, you get an error that names it and no PDF. This also
+  happens with most emoji, and with Tamil, Telugu and a few other scripts that are not supported yet.
+  On a Linux server without fonts, install one such as Noto Sans.
+
+Your invoices, backups and all other output are as before. PDFs are now written with
+[pdfc](https://github.com/megabyte0x/pdf-common).
+
 ## 0.3.0 - 2026-12-31
 
 This release is about not losing invoices. The app, the command line tool and the website were

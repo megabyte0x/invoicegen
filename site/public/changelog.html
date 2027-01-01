@@ -63,7 +63,15 @@
       </section>
       <article class="wrap content">
         <nav class="toc" aria-label="On this page"><a href="#next">What's new</a><a href="#earlier">Earlier</a><a href="#current">Current release</a><a href="#seo">SEO and launch readiness</a><a href="#future">Future notes</a></nav>
-<h2 id="next">What's new in v0.3.0</h2>
+<h2 id="next">What's new in v0.4.0</h2>
+<p>PDFs from the CLI now keep the letters of names, and they look like an invoice. The Mac app is the same as in v0.3.0.</p>
+<ul>
+  <li>Names and notes keep their letters: Zoë, Łódź, Nguyễn, 東京, €. Before, anything but plain English was garbled in a PDF from the CLI.</li>
+  <li>The PDF has a proper page, like the one from the Mac app: a table of items, the amounts right below it, and page numbers.</li>
+  <li>If no font on your computer has a letter, the CLI names it and writes no PDF. This also happens with most emoji, and with Tamil, Telugu, and a few other scripts that are not supported yet. On a Linux server without fonts, install one such as Noto Sans.</li>
+  <li>PDFs are now written with <a href="https://github.com/megabyte0x/pdf-common">pdfc</a>, which is the only package that the CLI uses.</li>
+</ul>
+<h2 id="v0-3-0">v0.3.0</h2>
 <p>This release is about not losing invoices. Existing invoices, backups, commands, output formats, and PDFs work as before.</p>
 <ul>
   <li>A store file that cannot be read no longer replaces the last good backup, and every save is read back and compared before it replaces the old file.</li>
